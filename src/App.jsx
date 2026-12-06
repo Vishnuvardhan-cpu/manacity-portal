@@ -24,7 +24,25 @@ import {
   updateCommentStatusInDb,
   insertCityToDb,
 } from './services/dataService';
-import { isSupabaseConfigured } from './services/supabaseClient';
+import { supabase, isSupabaseConfigured } from './services/supabaseClient';
+
+function mapProfileToAdmin(profile, fallbackEmail = '', fallbackId = '') {
+  const role = profile?.role || 'super_admin';
+  return {
+    id: profile?.id || fallbackId || `adm-${Date.now()}`,
+    name: profile?.full_name || fallbackEmail.split('@')[0] || 'Admin',
+    email: profile?.email || fallbackEmail,
+    role,
+    assigned_cities: ['all'],
+    assigned_sections:
+      role === 'super_admin'
+        ? ['all']
+        : profile?.assigned_section
+        ? [profile.assigned_section]
+        : [],
+    active: profile?.active ?? true,
+  };
+}
 
 export default function App() {
   const [cities, setCities] = useState(INITIAL_CITIES);
@@ -66,22 +84,7 @@ export default function App() {
         setWishRequests(remote.wishRequests);
         setComments(remote.comments);
         if (remote.profiles) {
-          setAdmins(
-            remote.profiles.map((p) => ({
-              id: p.id,
-              name: p.full_name,
-              email: p.email,
-              role: p.role,
-              assigned_cities: ['all'],
-              assigned_sections:
-                p.role === 'super_admin'
-                  ? ['all']
-                  : p.assigned_section
-                  ? [p.assigned_section]
-                  : [],
-              active: p.active,
-            }))
-          );
+          setAdmins(remote.profiles.map((p) => mapProfileToAdmin(p)));
         }
       })
       .catch((err) => {
@@ -90,6 +93,47 @@ export default function App() {
 
     return () => {
       active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!isSupabaseConfigured || !supabase) return;
+    let active = true;
+
+    const syncSessionAdmin = async (session) => {
+      if (!active) return;
+      if (!session?.user) {
+        setCurrentAdmin(null);
+        return;
+      }
+
+      const authEmail = (session.user.email || '').toLowerCase();
+      const { data: profile } = await supabase
+        .from('profiles')
+        .select('*')
+        .or(`id.eq.${session.user.id},email.ilike.${authEmail}`)
+        .maybeSingle();
+
+      if (!active) return;
+      if (profile && profile.active === false) {
+        await supabase.auth.signOut();
+        setCurrentAdmin(null);
+        showToast('Administrator account is disabled.');
+        return;
+      }
+
+      setCurrentAdmin(mapProfileToAdmin(profile, session.user.email, session.user.id));
+    };
+
+    supabase.auth.getSession().then(({ data }) => syncSessionAdmin(data?.session));
+
+    const { data: authListener } = supabase.auth.onAuthStateChange((_event, session) => {
+      syncSessionAdmin(session);
+    });
+
+    return () => {
+      active = false;
+      authListener?.subscription?.unsubscribe();
     };
   }, []);
 
@@ -151,6 +195,13 @@ export default function App() {
       notices: filterVisible(posts.notices),
     };
   }, [posts, selectedCityId]);
+
+  const handleLogout = async () => {
+    if (isSupabaseConfigured && supabase) {
+      await supabase.auth.signOut().catch(console.error);
+    }
+    setCurrentAdmin(null);
+  };
 
   const applyPostDirectly = (section, item) => {
     setPosts((prev) => {
@@ -359,7 +410,7 @@ export default function App() {
             wishRequests={wishRequests}
             comments={comments}
             onLogin={setCurrentAdmin}
-            onLogout={() => setCurrentAdmin(null)}
+            onLogout={handleLogout}
             onProposeOrSavePost={handleProposeOrSavePost}
             onDeletePost={handleDeletePost}
             onToggleArchive={handleToggleArchive}
