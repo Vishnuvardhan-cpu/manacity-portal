@@ -41,6 +41,36 @@ function mapProfileToAdmin(profile, fallbackEmail = '', fallbackId = '') {
   };
 }
 
+async function extractFunctionError(fnError, fnData) {
+  if (fnData && typeof fnData === 'object' && fnData.error) {
+    return fnData.details ? `${fnData.error} (${fnData.details})` : fnData.error;
+  }
+
+  if (fnError?.context) {
+    try {
+      const cloned = typeof fnError.context.clone === 'function'
+        ? fnError.context.clone()
+        : fnError.context;
+      const body = await cloned.json();
+      if (body?.error) {
+        return body.details ? `${body.error} (${body.details})` : body.error;
+      }
+      if (body?.message) {
+        return body.message;
+      }
+    } catch (_) {
+      try {
+        const text = await fnError.context.text();
+        if (text) return text;
+      } catch (_) {
+        // Ignore secondary read failure
+      }
+    }
+  }
+
+  return fnError?.message || 'Edge Function request failed';
+}
+
 export default function App() {
   const [cities, setCities] = useState(INITIAL_CITIES);
   const [selectedCityId, setSelectedCityId] = useState('palamaner');
@@ -391,28 +421,27 @@ export default function App() {
   };
 
   const handleSaveAdmin = async (adm) => {
-    if (currentAdmin?.role !== 'super_admin') return;
+    if (currentAdmin?.role !== 'super_admin') {
+      throw new Error('Only Super Admin can create or manage Section Admins.');
+    }
 
     const cleanEmail = (adm.email || '').trim().toLowerCase();
     const cleanName = (adm.name || '').trim();
-    const assignedSection = adm.assigned_sections?.[0] || 'wishes';
+    const assignedSection = adm.assigned_sections?.[0] || adm.assigned_section || 'wishes';
     const rawPassword = adm.password || '';
 
     if (!cleanEmail || !cleanName) {
-      showToast('Please enter both name and email.');
-      return;
+      throw new Error('Please enter both name and email.');
     }
 
     const existingSuperAdmin = admins.find((a) => a.role === 'super_admin');
     if (existingSuperAdmin && existingSuperAdmin.email.toLowerCase() === cleanEmail) {
-      showToast('The Super Admin account cannot be modified here.');
-      return;
+      throw new Error('The Super Admin account cannot be modified here.');
     }
 
     if (isSupabaseConfigured && supabase && rawPassword) {
       if (rawPassword.length < 6) {
-        showToast('Password must be at least 6 characters.');
-        return;
+        throw new Error('Password must be at least 6 characters.');
       }
 
       const { data: fnData, error: fnError } = await supabase.functions.invoke(
@@ -428,8 +457,9 @@ export default function App() {
       );
 
       if (fnError || fnData?.error) {
-        showToast(`Create login error: ${fnData?.error || fnError?.message}`);
-        return;
+        const detailedMsg = await extractFunctionError(fnError, fnData);
+        showToast(`Create login error: ${detailedMsg}`);
+        throw new Error(detailedMsg);
       }
 
       const createdRecord = {
@@ -505,7 +535,7 @@ export default function App() {
 
       if (error) {
         showToast(`Profile save warning: ${error.message}`);
-        return;
+        throw new Error(error.message);
       }
     }
 
