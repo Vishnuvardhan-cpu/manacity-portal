@@ -396,14 +396,66 @@ export default function App() {
     const cleanEmail = (adm.email || '').trim().toLowerCase();
     const cleanName = (adm.name || '').trim();
     const assignedSection = adm.assigned_sections?.[0] || 'wishes';
+    const rawPassword = adm.password || '';
 
-    // Enforce single Super Admin: never allow creating or demoting another super_admin here
+    if (!cleanEmail || !cleanName) {
+      showToast('Please enter both name and email.');
+      return;
+    }
+
     const existingSuperAdmin = admins.find((a) => a.role === 'super_admin');
-    if (
-      existingSuperAdmin &&
-      existingSuperAdmin.email.toLowerCase() === cleanEmail
-    ) {
+    if (existingSuperAdmin && existingSuperAdmin.email.toLowerCase() === cleanEmail) {
       showToast('The Super Admin account cannot be modified here.');
+      return;
+    }
+
+    if (isSupabaseConfigured && supabase && rawPassword) {
+      if (rawPassword.length < 6) {
+        showToast('Password must be at least 6 characters.');
+        return;
+      }
+
+      const { data: fnData, error: fnError } = await supabase.functions.invoke(
+        'create-section-admin',
+        {
+          body: {
+            name: cleanName,
+            email: cleanEmail,
+            password: rawPassword,
+            assigned_section: assignedSection,
+          },
+        }
+      );
+
+      if (fnError || fnData?.error) {
+        showToast(`Create login error: ${fnData?.error || fnError?.message}`);
+        return;
+      }
+
+      const createdRecord = {
+        id: fnData?.id || adm.id || `sec-adm-${Date.now()}`,
+        name: cleanName,
+        email: cleanEmail,
+        role: 'section_admin',
+        assigned_cities: ['all'],
+        assigned_sections: [assignedSection],
+        assigned_section: assignedSection,
+        active: true,
+      };
+
+      setAdmins((prev) => {
+        const idx = prev.findIndex(
+          (item) => (item.email || '').toLowerCase() === cleanEmail
+        );
+        if (idx >= 0) {
+          const copy = [...prev];
+          copy[idx] = { ...copy[idx], ...createdRecord };
+          return copy;
+        }
+        return [...prev, createdRecord];
+      });
+
+      showToast(`Created Section Admin ${cleanName} with login for ${assignedSection}.`);
       return;
     }
 
@@ -478,10 +530,7 @@ export default function App() {
     );
 
     if (isSupabaseConfigured && supabase) {
-      let query = supabase
-        .from('profiles')
-        .delete()
-        .eq('role', 'section_admin');
+      let query = supabase.from('profiles').delete().eq('role', 'section_admin');
 
       if (targetEmail) {
         query = query.ilike('email', targetEmail);
