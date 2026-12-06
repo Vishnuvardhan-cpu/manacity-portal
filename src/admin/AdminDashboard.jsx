@@ -14,6 +14,7 @@ import {
   Lock,
   MessageSquare,
   QrCode,
+  UserMinus,
 } from 'lucide-react';
 import { computeExpiryDate, uploadPhotos } from '../services/dataService';
 import { supabase, isSupabaseConfigured } from '../services/supabaseClient';
@@ -50,6 +51,7 @@ export default function AdminDashboard({
   onRejectComment,
   onAddCity,
   onSaveAdmin,
+  onRemoveSectionAdmin,
   onOpenLightbox,
 }) {
   const [email, setEmail] = useState('');
@@ -100,35 +102,41 @@ export default function AdminDashboard({
           return;
         }
 
-        const { data: profile } = await supabase
+        const { data: profile, error: profileError } = await supabase
           .from('profiles')
           .select('*')
           .or(`id.eq.${data.user.id},email.ilike.${cleanEmail}`)
           .maybeSingle();
 
-        if (profile && profile.active === false) {
-          await supabase.auth.signOut();
-          setLoginError('Administrator account is disabled.');
+        if (profileError || !profile) {
+          await supabase.auth.signOut().catch(() => {});
+          setLoginError('Access denied: no administrator profile found for this account.');
           return;
         }
 
-        const matchedSeed = admins.find(
-          (a) => a.email?.toLowerCase() === cleanEmail && a.active !== false
-        );
-        const role = profile?.role || matchedSeed?.role || 'super_admin';
+        if (profile.active === false) {
+          await supabase.auth.signOut().catch(() => {});
+          setLoginError('Access denied: administrator account is disabled.');
+          return;
+        }
+
+        if (profile.role !== 'super_admin' && profile.role !== 'section_admin') {
+          await supabase.auth.signOut().catch(() => {});
+          setLoginError('Access denied: account does not have admin privileges.');
+          return;
+        }
+
+        const role = profile.role;
+        const section = profile.assigned_section || '';
 
         onLogin({
-          id: profile?.id || data.user.id,
-          name: profile?.full_name || matchedSeed?.name || data.user.email.split('@')[0],
-          email: profile?.email || data.user.email,
+          id: profile.id || data.user.id,
+          name: profile.full_name || data.user.email.split('@')[0],
+          email: (profile.email || data.user.email).trim().toLowerCase(),
           role,
           assigned_cities: ['all'],
           assigned_sections:
-            role === 'super_admin'
-              ? ['all']
-              : profile?.assigned_section
-              ? [profile.assigned_section]
-              : matchedSeed?.assigned_sections || [],
+            role === 'super_admin' ? ['all'] : section ? [section] : [],
           active: true,
         });
       } catch (err) {
@@ -146,8 +154,7 @@ export default function AdminDashboard({
             <h2>ManaCity Admin Login</h2>
           </div>
           <p style={{ color: 'var(--text-secondary)', fontSize: '0.86rem', marginBottom: '1.1rem' }}>
-            Sign in with your Supabase administrator email and password. Section admin changes go
-            to Super Admin for approval before appearing on the public website.
+            Sign in with your assigned Super Admin or Section Admin Supabase credentials.
           </p>
 
           {loginError && <div className="alert alert-error">{loginError}</div>}
@@ -188,16 +195,34 @@ export default function AdminDashboard({
   }
 
   const isSuperAdmin = currentAdmin.role === 'super_admin';
+  const isSectionAdmin = currentAdmin.role === 'section_admin';
+
+  if (!isSuperAdmin && !isSectionAdmin) {
+    return (
+      <section style={{ maxWidth: '480px', margin: '2rem auto' }}>
+        <div className="form-card">
+          <h3>Access Denied</h3>
+          <p style={{ color: 'var(--text-secondary)', margin: '0.75rem 0 1rem' }}>
+            Your account does not have administrator permissions.
+          </p>
+          <button className="btn btn-secondary btn-sm" onClick={onLogout}>
+            <LogOut size={15} /> Logout
+          </button>
+        </div>
+      </section>
+    );
+  }
 
   const canAccessSection = (secId) =>
     isSuperAdmin ||
-    currentAdmin.assigned_sections.includes('all') ||
-    currentAdmin.assigned_sections.includes(secId);
+    (isSectionAdmin &&
+      (currentAdmin.assigned_sections.includes('all') ||
+        currentAdmin.assigned_sections.includes(secId)));
 
   const allowedSections = SECTIONS.filter((s) => canAccessSection(s.id));
   const activeSection = canAccessSection(selectedSection)
     ? selectedSection
-    : allowedSections[0]?.id || 'home';
+    : allowedSections[0]?.id || 'wishes';
 
   const sectionItems = (posts[activeSection] || []).filter((item) => {
     if (statusFilter !== 'all' && item.status !== statusFilter) return false;
@@ -208,6 +233,19 @@ export default function AdminDashboard({
   });
 
   const pendingComments = comments.filter((c) => c.status === 'pending');
+
+  // Ensure only a single Super Admin is displayed in the admins table
+  const visibleAdmins = (() => {
+    let superAdminSeen = false;
+    return (admins || []).filter((a) => {
+      if (a.role === 'super_admin') {
+        if (superAdminSeen) return false;
+        superAdminSeen = true;
+        return true;
+      }
+      return a.role === 'section_admin';
+    });
+  })();
 
   const openModal = (item = null) => {
     setEditingItem(item || { isNew: true });
@@ -288,7 +326,7 @@ export default function AdminDashboard({
           </div>
           <p style={{ fontSize: '0.84rem', color: 'var(--text-secondary)', marginTop: '0.25rem' }}>
             {isSuperAdmin
-              ? 'Full control over all sections, cities, admins, wish payment verifications, and comments.'
+              ? 'Full control over all sections, cities, section admins, wish payment verifications, and comments.'
               : 'Changes you make are submitted to Super Admin for approval before going live.'}
           </p>
         </div>
@@ -713,20 +751,24 @@ export default function AdminDashboard({
         </div>
       )}
 
-      {/* TAB 6: ADMINS (SUPER ADMIN ONLY) */}
+      {/* TAB 6: ADMINS (SUPER ADMIN ONLY - ONE SUPER ADMIN + SECTION ADMINS) */}
       {adminTab === 'admins' && isSuperAdmin && (
         <div className="form-card">
-          <h3 style={{ marginBottom: '1rem' }}>Assign Section Admin</h3>
+          <h3 style={{ marginBottom: '0.4rem' }}>Assign Section Admin</h3>
+          <p style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', marginBottom: '1rem' }}>
+            Only one Super Admin exists. All accounts added here are Section Admins with access to
+            their assigned section only (requires a matching Supabase Auth user to sign in).
+          </p>
           <div className="form-grid">
             <input
               className="form-input"
-              placeholder="Admin Name"
+              placeholder="Section Admin Name"
               value={newAdminForm.name}
               onChange={(e) => setNewAdminForm({ ...newAdminForm, name: e.target.value })}
             />
             <input
               className="form-input"
-              placeholder="Admin Email"
+              placeholder="Section Admin Email"
               value={newAdminForm.email}
               onChange={(e) => setNewAdminForm({ ...newAdminForm, email: e.target.value })}
             />
@@ -746,10 +788,10 @@ export default function AdminDashboard({
             <button
               className="btn btn-primary"
               onClick={() => {
-                if (!newAdminForm.name || !newAdminForm.email) return;
+                if (!newAdminForm.name.trim() || !newAdminForm.email.trim()) return;
                 onSaveAdmin({
                   ...newAdminForm,
-                  id: `adm-${Date.now()}`,
+                  id: `sec-adm-${Date.now()}`,
                   role: 'section_admin',
                   assigned_cities: ['all'],
                   active: true,
@@ -763,7 +805,7 @@ export default function AdminDashboard({
                 });
               }}
             >
-              Save Admin
+              Save Section Admin
             </button>
           </div>
 
@@ -774,17 +816,43 @@ export default function AdminDashboard({
                   <th>Name</th>
                   <th>Email</th>
                   <th>Role / Assigned Section</th>
+                  <th>Actions</th>
                 </tr>
               </thead>
               <tbody>
-                {admins.map((a) => (
-                  <tr key={a.id}>
+                {visibleAdmins.map((a) => (
+                  <tr key={a.id || a.email}>
                     <td style={{ fontWeight: 700 }}>{a.name}</td>
                     <td>{a.email}</td>
                     <td>
                       <span className="badge badge-orange">
-                        {a.role === 'super_admin' ? 'Super Admin' : a.assigned_sections.join(', ')}
+                        {a.role === 'super_admin'
+                          ? 'Super Admin'
+                          : `Section Admin: ${(a.assigned_sections || []).join(', ')}`}
                       </span>
+                    </td>
+                    <td>
+                      {a.role === 'super_admin' ? (
+                        <span style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
+                          Protected
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          className="btn btn-danger btn-sm"
+                          onClick={() => {
+                            if (
+                              window.confirm(
+                                `Remove Section Admin ${a.name || a.email}? They will lose admin dashboard access.`
+                              )
+                            ) {
+                              onRemoveSectionAdmin(a);
+                            }
+                          }}
+                        >
+                          <UserMinus size={14} /> Remove
+                        </button>
+                      )}
                     </td>
                   </tr>
                 ))}
