@@ -333,6 +333,3 @@ export async function insertCityToDb(city) {
   const { error } = await supabase.from('cities').insert(city);
   if (error) throw error;
 }
-```[cite: 18]
-
-Make sure you also update `src/App.jsx` with the v2.1 `App.jsx` code so it imports and calls these functions (`fetchAllSupabaseData`, `upsertSectionPostToDb`, `deleteSectionPostFromDb`, `insertPendingAdminChangeToDb`, `resolvePendingAdminChangeInDb`, `insertWishRequestToDb`, `resolveWishRequestInDb`, `insertCommentToDb`, `updateCommentStatusInDb`, and `insertCityToDb`)[cite: 6, 18]. Want me to paste the full `src/App.jsx` code next as well?
