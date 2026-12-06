@@ -15,25 +15,28 @@ import {
   MessageSquare,
   QrCode,
   UserMinus,
+  Layers,
+  Save,
 } from 'lucide-react';
 import { computeExpiryDate, uploadPhotos } from '../services/dataService';
 import { supabase, isSupabaseConfigured } from '../services/supabaseClient';
 
-const SECTIONS = [
-  { id: 'home', label: 'Home' },
-  { id: 'wishes', label: 'Wishes & Greetings' },
-  { id: 'news', label: 'Local News' },
-  { id: 'market_rates', label: 'Vegetable Rates' },
-  { id: 'cinema', label: 'Cinema' },
-  { id: 'businesses', label: 'Businesses' },
-  { id: 'promotions', label: 'Promotions' },
-  { id: 'notices', label: 'Notices & Events' },
+const FALLBACK_SECTIONS = [
+  { id: 'home', label: 'Home', active: true, sort_order: 1 },
+  { id: 'wishes', label: 'Wishes & Greetings', active: true, sort_order: 2 },
+  { id: 'news', label: 'Local News', active: true, sort_order: 3 },
+  { id: 'market_rates', label: 'Vegetable Rates', active: true, sort_order: 4 },
+  { id: 'cinema', label: 'Cinema', active: true, sort_order: 5 },
+  { id: 'businesses', label: 'Businesses', active: true, sort_order: 6 },
+  { id: 'promotions', label: 'Promotions', active: true, sort_order: 7 },
+  { id: 'notices', label: 'Notices & Events', active: true, sort_order: 8 },
 ];
 
 export default function AdminDashboard({
   currentAdmin,
   admins,
   cities,
+  sections = FALLBACK_SECTIONS,
   posts,
   pendingAdminChanges,
   wishRequests,
@@ -43,6 +46,9 @@ export default function AdminDashboard({
   onProposeOrSavePost,
   onDeletePost,
   onToggleArchive,
+  onAddSection,
+  onUpdateSection,
+  onDeleteSection,
   onApproveAdminChange,
   onRejectAdminChange,
   onApproveWishRequest,
@@ -71,6 +77,13 @@ export default function AdminDashboard({
 
   const [newCityName, setNewCityName] = useState('');
   const [newCityState, setNewCityState] = useState('Andhra Pradesh');
+
+  const [newSectionLabel, setNewSectionLabel] = useState('');
+  const [newSectionId, setNewSectionId] = useState('');
+  const [sectionStatus, setSectionStatus] = useState({ type: '', message: '' });
+  const [editingSectionId, setEditingSectionId] = useState(null);
+  const [editingSectionLabel, setEditingSectionLabel] = useState('');
+
   const [newAdminForm, setNewAdminForm] = useState({
     name: '',
     email: '',
@@ -81,6 +94,8 @@ export default function AdminDashboard({
   });
   const [creatingAdmin, setCreatingAdmin] = useState(false);
   const [adminStatus, setAdminStatus] = useState({ type: '', message: '' });
+
+  const allSections = sections && sections.length > 0 ? sections : FALLBACK_SECTIONS;
 
   if (!currentAdmin) {
     const handleAuthSubmit = async (e) => {
@@ -222,7 +237,7 @@ export default function AdminDashboard({
       (currentAdmin.assigned_sections.includes('all') ||
         currentAdmin.assigned_sections.includes(secId)));
 
-  const allowedSections = SECTIONS.filter((s) => canAccessSection(s.id));
+  const allowedSections = allSections.filter((s) => canAccessSection(s.id));
   const activeSection = canAccessSection(selectedSection)
     ? selectedSection
     : allowedSections[0]?.id || 'wishes';
@@ -301,6 +316,48 @@ export default function AdminDashboard({
       setEditingItem(null);
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleCreateSectionSubmit = async () => {
+    setSectionStatus({ type: '', message: '' });
+    if (!newSectionLabel.trim()) {
+      setSectionStatus({ type: 'error', message: 'Please enter a Section Name.' });
+      return;
+    }
+    try {
+      await onAddSection?.({
+        id: newSectionId.trim() || newSectionLabel.trim(),
+        label: newSectionLabel.trim(),
+        active: true,
+      });
+      setNewSectionLabel('');
+      setNewSectionId('');
+      setSectionStatus({ type: 'success', message: 'Section added successfully.' });
+    } catch (err) {
+      setSectionStatus({
+        type: 'error',
+        message: err?.message || 'Could not add section.',
+      });
+    }
+  };
+
+  const handleSaveEditedSection = async (secId) => {
+    setSectionStatus({ type: '', message: '' });
+    if (!editingSectionLabel.trim()) {
+      setSectionStatus({ type: 'error', message: 'Section name cannot be empty.' });
+      return;
+    }
+    try {
+      await onUpdateSection?.(secId, { label: editingSectionLabel.trim() });
+      setEditingSectionId(null);
+      setEditingSectionLabel('');
+      setSectionStatus({ type: 'success', message: 'Section updated.' });
+    } catch (err) {
+      setSectionStatus({
+        type: 'error',
+        message: err?.message || 'Could not update section.',
+      });
     }
   };
 
@@ -389,7 +446,7 @@ export default function AdminDashboard({
           </div>
           <p style={{ fontSize: '0.84rem', color: 'var(--text-secondary)', marginTop: '0.25rem' }}>
             {isSuperAdmin
-              ? 'Full control over all sections, cities, section admins, wish payment verifications, and comments.'
+              ? 'Full control over sections, posts, cities, section admins, wish payment verifications, and comments.'
               : 'Changes you make are submitted to Super Admin for approval before going live.'}
           </p>
         </div>
@@ -445,6 +502,12 @@ export default function AdminDashboard({
         {isSuperAdmin && (
           <>
             <button
+              className={`btn btn-sm ${adminTab === 'sections' ? 'btn-primary' : 'btn-secondary'}`}
+              onClick={() => setAdminTab('sections')}
+            >
+              <Layers size={15} /> Manage Sections ({allSections.length})
+            </button>
+            <button
               className={`btn btn-sm ${
                 adminTab === 'admin_changes' ? 'btn-primary' : 'btn-secondary'
               }`}
@@ -481,6 +544,164 @@ export default function AdminDashboard({
           </>
         )}
       </div>
+
+      {/* TAB: MANAGE SECTIONS (SUPER ADMIN ONLY) */}
+      {adminTab === 'sections' && isSuperAdmin && (
+        <div className="form-card">
+          <h3 style={{ marginBottom: '0.4rem' }}>Add, Edit & Delete Sections</h3>
+          <p style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', marginBottom: '1rem' }}>
+            Super Admin can create new portal sections, rename existing sections, or delete
+            unwanted sections.
+          </p>
+
+          {sectionStatus.message && (
+            <div
+              className={`alert ${
+                sectionStatus.type === 'error' ? 'alert-error' : 'alert-success'
+              }`}
+              style={{ marginBottom: '0.9rem' }}
+            >
+              {sectionStatus.message}
+            </div>
+          )}
+
+          <div className="form-grid" style={{ marginBottom: '1.25rem' }}>
+            <input
+              className="form-input"
+              placeholder="New Section Name (e.g., Jobs & Careers)"
+              value={newSectionLabel}
+              onChange={(e) => setNewSectionLabel(e.target.value)}
+            />
+            <input
+              className="form-input"
+              placeholder="Section Slug / ID (optional, e.g., jobs)"
+              value={newSectionId}
+              onChange={(e) => setNewSectionId(e.target.value)}
+            />
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={handleCreateSectionSubmit}
+            >
+              <Plus size={16} /> Add Section
+            </button>
+          </div>
+
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Section ID</th>
+                  <th>Display Name</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {allSections.map((sec) => {
+                  const isEditing = editingSectionId === sec.id;
+                  return (
+                    <tr key={sec.id}>
+                      <td>
+                        <code>{sec.id}</code>
+                      </td>
+                      <td style={{ fontWeight: 700 }}>
+                        {isEditing ? (
+                          <input
+                            className="form-input"
+                            value={editingSectionLabel}
+                            onChange={(e) => setEditingSectionLabel(e.target.value)}
+                          />
+                        ) : (
+                          sec.label
+                        )}
+                      </td>
+                      <td>
+                        <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
+                          {isEditing ? (
+                            <>
+                              <button
+                                type="button"
+                                className="btn btn-success btn-sm"
+                                onClick={() => handleSaveEditedSection(sec.id)}
+                                title="Save section name"
+                              >
+                                <Save size={14} /> Save
+                              </button>
+                              <button
+                                type="button"
+                                className="btn btn-secondary btn-sm"
+                                onClick={() => {
+                                  setEditingSectionId(null);
+                                  setEditingSectionLabel('');
+                                }}
+                                title="Cancel"
+                              >
+                                <X size={14} />
+                              </button>
+                            </>
+                          ) : (
+                            <button
+                              type="button"
+                              className="btn btn-secondary btn-sm"
+                              onClick={() => {
+                                setEditingSectionId(sec.id);
+                                setEditingSectionLabel(sec.label);
+                              }}
+                              title="Edit section name"
+                            >
+                              <Edit3 size={14} /> Edit
+                            </button>
+                          )}
+
+                          {sec.id === 'home' ? (
+                            <span
+                              style={{
+                                fontSize: '0.78rem',
+                                color: 'var(--text-secondary)',
+                                alignSelf: 'center',
+                              }}
+                            >
+                              Home Protected
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              className="btn btn-danger btn-sm"
+                              onClick={async () => {
+                                if (
+                                  window.confirm(
+                                    `Delete section "${sec.label}" (${sec.id})?`
+                                  )
+                                ) {
+                                  try {
+                                    await onDeleteSection?.(sec.id);
+                                    setSectionStatus({
+                                      type: 'success',
+                                      message: `Deleted section "${sec.label}".`,
+                                    });
+                                  } catch (err) {
+                                    setSectionStatus({
+                                      type: 'error',
+                                      message: err?.message || 'Failed to delete section.',
+                                    });
+                                  }
+                                }
+                              }}
+                              title="Delete section"
+                            >
+                              <Trash2 size={14} /> Delete
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
 
       {/* TAB 1: ASSIGNED SECTION CONTENT */}
       {adminTab === 'content' && (
@@ -755,238 +976,3 @@ export default function AdminDashboard({
             ))
           )}
         </div>
-      )}
-
-      {/* TAB 5: CITIES (SUPER ADMIN ONLY) */}
-      {adminTab === 'cities' && isSuperAdmin && (
-        <div className="form-card">
-          <h3 style={{ marginBottom: '1rem' }}>Add New City</h3>
-          <div className="form-grid" style={{ marginBottom: '1rem' }}>
-            <input
-              className="form-input"
-              placeholder="City Name (e.g., Madanapalle)"
-              value={newCityName}
-              onChange={(e) => setNewCityName(e.target.value)}
-            />
-            <input
-              className="form-input"
-              placeholder="State"
-              value={newCityState}
-              onChange={(e) => setNewCityState(e.target.value)}
-            />
-            <button
-              className="btn btn-primary"
-              onClick={() => {
-                if (!newCityName.trim()) return;
-                onAddCity({
-                  id: newCityName.trim().toLowerCase().replace(/\s+/g, '-'),
-                  name: newCityName.trim(),
-                  state: newCityState.trim(),
-                  tagline: `${newCityName.trim()} is full of stories`,
-                  active: true,
-                });
-                setNewCityName('');
-              }}
-            >
-              Add City
-            </button>
-          </div>
-          <div className="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>City</th>
-                  <th>State</th>
-                  <th>Tagline</th>
-                </tr>
-              </thead>
-              <tbody>
-                {cities.map((c) => (
-                  <tr key={c.id}>
-                    <td style={{ fontWeight: 700 }}>{c.name}</td>
-                    <td>{c.state}</td>
-                    <td>{c.tagline}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
-
-      {/* TAB 6: ADMINS (SUPER ADMIN ONLY - ONE SUPER ADMIN + SECTION ADMINS) */}
-      {adminTab === 'admins' && isSuperAdmin && (
-        <div className="form-card">
-          <h3 style={{ marginBottom: '0.4rem' }}>Create & Assign Section Admin</h3>
-          <p style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', marginBottom: '1rem' }}>
-            Enter Name, Email, Password (min 6 characters), and Section to create a Section Admin
-            login directly from the website. Only one Super Admin exists.
-          </p>
-
-          {adminStatus.message && (
-            <div
-              className={`alert ${
-                adminStatus.type === 'error' ? 'alert-error' : 'alert-success'
-              }`}
-              style={{ marginBottom: '0.9rem' }}
-            >
-              {adminStatus.message}
-            </div>
-          )}
-
-          <div className="form-grid">
-            <input
-              className="form-input"
-              placeholder="Section Admin Name"
-              value={newAdminForm.name}
-              onChange={(e) => setNewAdminForm({ ...newAdminForm, name: e.target.value })}
-            />
-            <input
-              type="email"
-              className="form-input"
-              placeholder="Section Admin Email"
-              value={newAdminForm.email}
-              onChange={(e) => setNewAdminForm({ ...newAdminForm, email: e.target.value })}
-            />
-            <input
-              type="password"
-              className="form-input"
-              placeholder="Set Password (min 6 chars)"
-              value={newAdminForm.password}
-              onChange={(e) => setNewAdminForm({ ...newAdminForm, password: e.target.value })}
-            />
-            <select
-              className="form-select"
-              value={newAdminForm.assigned_sections[0]}
-              onChange={(e) =>
-                setNewAdminForm({ ...newAdminForm, assigned_sections: [e.target.value] })
-              }
-            >
-              {SECTIONS.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.label} Admin
-                </option>
-              ))}
-            </select>
-            <button
-              type="button"
-              className="btn btn-primary"
-              disabled={creatingAdmin}
-              onClick={handleCreateSectionAdmin}
-            >
-              {creatingAdmin ? 'Creating...' : 'Create Section Admin'}
-            </button>
-          </div>
-
-          <div className="table-wrap" style={{ marginTop: '1.25rem' }}>
-            <table>
-              <thead>
-                <tr>
-                  <th>Name</th>
-                  <th>Email</th>
-                  <th>Role / Assigned Section</th>
-                  <th>Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {visibleAdmins.map((a) => (
-                  <tr key={a.id || a.email}>
-                    <td style={{ fontWeight: 700 }}>{a.name}</td>
-                    <td>{a.email}</td>
-                    <td>
-                      <span className="badge badge-orange">
-                        {a.role === 'super_admin'
-                          ? 'Super Admin'
-                          : `Section Admin: ${(a.assigned_sections || []).join(', ')}`}
-                      </span>
-                    </td>
-                    <td>
-                      {a.role === 'super_admin' ? (
-                        <span style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
-                          Protected
-                        </span>
-                      ) : (
-                        <button
-                          type="button"
-                          className="btn btn-danger btn-sm"
-                          onClick={() => {
-                            if (
-                              window.confirm(
-                                `Remove Section Admin ${a.name || a.email}? They will lose admin dashboard access.`
-                              )
-                            ) {
-                              onRemoveSectionAdmin(a);
-                            }
-                          }}
-                        >
-                          <UserMinus size={14} /> Remove
-                        </button>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
-
-      {/* ADD / EDIT POST MODAL */}
-      {editingItem && (
-        <div className="modal-backdrop" onClick={() => setEditingItem(null)}>
-          <div className="modal-box" onClick={(e) => e.stopPropagation()}>
-            <h3 style={{ marginBottom: '1rem' }}>
-              {editingItem.isNew ? 'Add New Post' : 'Edit Post'}
-            </h3>
-            <form onSubmit={handleSaveModal}>
-              <div className="form-group">
-                <label className="form-label">Title / Name</label>
-                <input
-                  className="form-input"
-                  value={
-                    formState.title ||
-                    formState.name ||
-                    formState.vegetable_name ||
-                    formState.movie_name ||
-                    ''
-                  }
-                  onChange={(e) => setFormState({ ...formState, title: e.target.value })}
-                  required
-                />
-              </div>
-              <div className="form-group">
-                <label className="form-label">Description / Details</label>
-                <textarea
-                  className="form-textarea"
-                  value={formState.description || ''}
-                  onChange={(e) => setFormState({ ...formState, description: e.target.value })}
-                />
-              </div>
-              <div className="form-group">
-                <label className="form-label">Photos</label>
-                <input
-                  type="file"
-                  accept="image/*"
-                  multiple
-                  onChange={(e) => setPhotoFiles(Array.from(e.target.files || []))}
-                />
-              </div>
-              <div style={{ display: 'flex', gap: '0.6rem', justifyContent: 'flex-end' }}>
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-sm"
-                  onClick={() => setEditingItem(null)}
-                >
-                  Cancel
-                </button>
-                <button type="submit" className="btn btn-primary btn-sm" disabled={saving}>
-                  {saving ? 'Saving...' : 'Save Post'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-    </section>
-  );
-}
