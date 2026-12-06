@@ -80,6 +80,7 @@ export default function AdminDashboard({
     assigned_sections: ['wishes'],
   });
   const [creatingAdmin, setCreatingAdmin] = useState(false);
+  const [adminStatus, setAdminStatus] = useState({ type: '', message: '' });
 
   if (!currentAdmin) {
     const handleAuthSubmit = async (e) => {
@@ -300,6 +301,67 @@ export default function AdminDashboard({
       setEditingItem(null);
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleCreateSectionAdmin = async () => {
+    setAdminStatus({ type: '', message: '' });
+
+    const cleanName = newAdminForm.name.trim();
+    const cleanEmail = newAdminForm.email.trim().toLowerCase();
+    const cleanPassword = newAdminForm.password;
+    const assignedSection = newAdminForm.assigned_sections[0] || 'wishes';
+
+    if (!cleanName) {
+      setAdminStatus({ type: 'error', message: 'Please enter Section Admin Name.' });
+      return;
+    }
+    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      setAdminStatus({ type: 'error', message: 'Please enter a valid Section Admin Email.' });
+      return;
+    }
+    if (!cleanPassword || cleanPassword.length < 6) {
+      setAdminStatus({
+        type: 'error',
+        message: 'Password must be at least 6 characters long.',
+      });
+      return;
+    }
+
+    try {
+      setCreatingAdmin(true);
+      await onSaveAdmin({
+        ...newAdminForm,
+        id: `sec-adm-${Date.now()}`,
+        name: cleanName,
+        email: cleanEmail,
+        password: cleanPassword,
+        role: 'section_admin',
+        assigned_cities: ['all'],
+        assigned_sections: [assignedSection],
+        assigned_section: assignedSection,
+        active: true,
+      });
+
+      setNewAdminForm({
+        name: '',
+        email: '',
+        password: '',
+        role: 'section_admin',
+        assigned_cities: ['all'],
+        assigned_sections: ['wishes'],
+      });
+      setAdminStatus({
+        type: 'success',
+        message: `Section Admin created for ${cleanEmail} (${assignedSection}).`,
+      });
+    } catch (err) {
+      setAdminStatus({
+        type: 'error',
+        message: err?.message || 'Failed to create Section Admin.',
+      });
+    } finally {
+      setCreatingAdmin(false);
     }
   };
 
@@ -760,6 +822,18 @@ export default function AdminDashboard({
             Enter Name, Email, Password (min 6 characters), and Section to create a Section Admin
             login directly from the website. Only one Super Admin exists.
           </p>
+
+          {adminStatus.message && (
+            <div
+              className={`alert ${
+                adminStatus.type === 'error' ? 'alert-error' : 'alert-success'
+              }`}
+              style={{ marginBottom: '0.9rem' }}
+            >
+              {adminStatus.message}
+            </div>
+          )}
+
           <div className="form-grid">
             <input
               className="form-input"
@@ -798,29 +872,7 @@ export default function AdminDashboard({
               type="button"
               className="btn btn-primary"
               disabled={creatingAdmin}
-              onClick={async () => {
-                if (!newAdminForm.name.trim() || !newAdminForm.email.trim()) return;
-                try {
-                  setCreatingAdmin(true);
-                  await onSaveAdmin({
-                    ...newAdminForm,
-                    id: `sec-adm-${Date.now()}`,
-                    role: 'section_admin',
-                    assigned_cities: ['all'],
-                    active: true,
-                  });
-                  setNewAdminForm({
-                    name: '',
-                    email: '',
-                    password: '',
-                    role: 'section_admin',
-                    assigned_cities: ['all'],
-                    assigned_sections: ['wishes'],
-                  });
-                } finally {
-                  setCreatingAdmin(false);
-                }
-              }}
+              onClick={handleCreateSectionAdmin}
             >
               {creatingAdmin ? 'Creating...' : 'Create Section Admin'}
             </button>
@@ -884,140 +936,34 @@ export default function AdminDashboard({
         <div className="modal-backdrop" onClick={() => setEditingItem(null)}>
           <div className="modal-box" onClick={(e) => e.stopPropagation()}>
             <h3 style={{ marginBottom: '1rem' }}>
-              {editingItem.isNew ? `Add New in ${activeSection}` : 'Edit Post'}
+              {editingItem.isNew ? 'Add New Post' : 'Edit Post'}
             </h3>
             <form onSubmit={handleSaveModal}>
               <div className="form-group">
-                <label className="form-label">City</label>
-                <select
-                  className="form-select"
-                  value={formState.city_id || 'palamaner'}
-                  onChange={(e) => setFormState({ ...formState, city_id: e.target.value })}
-                >
-                  {cities.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name}
-                    </option>
-                  ))}
-                </select>
+                <label className="form-label">Title / Name</label>
+                <input
+                  className="form-input"
+                  value={
+                    formState.title ||
+                    formState.name ||
+                    formState.vegetable_name ||
+                    formState.movie_name ||
+                    ''
+                  }
+                  onChange={(e) => setFormState({ ...formState, title: e.target.value })}
+                  required
+                />
               </div>
-
-              {activeSection === 'market_rates' ? (
-                <>
-                  <div className="form-group">
-                    <label className="form-label">Vegetable / Item Name *</label>
-                    <input
-                      className="form-input"
-                      value={formState.vegetable_name || ''}
-                      onChange={(e) =>
-                        setFormState({ ...formState, vegetable_name: e.target.value })
-                      }
-                      required
-                    />
-                  </div>
-                  <div className="form-grid">
-                    <div className="form-group">
-                      <label className="form-label">Today&apos;s Price (₹) *</label>
-                      <input
-                        type="number"
-                        className="form-input"
-                        value={formState.today_price || ''}
-                        onChange={(e) =>
-                          setFormState({ ...formState, today_price: Number(e.target.value) })
-                        }
-                        required
-                      />
-                    </div>
-                    <div className="form-group">
-                      <label className="form-label">Previous Price (₹)</label>
-                      <input
-                        type="number"
-                        className="form-input"
-                        value={formState.previous_price || ''}
-                        onChange={(e) =>
-                          setFormState({ ...formState, previous_price: Number(e.target.value) })
-                        }
-                      />
-                    </div>
-                    <div className="form-group">
-                      <label className="form-label">Unit</label>
-                      <select
-                        className="form-select"
-                        value={formState.unit || 'kg'}
-                        onChange={(e) => setFormState({ ...formState, unit: e.target.value })}
-                      >
-                        <option value="kg">kg</option>
-                        <option value="dozen">dozen</option>
-                        <option value="piece">piece</option>
-                      </select>
-                    </div>
-                  </div>
-                </>
-              ) : activeSection === 'cinema' ? (
-                <>
-                  <div className="form-group">
-                    <label className="form-label">Movie Name *</label>
-                    <input
-                      className="form-input"
-                      value={formState.movie_name || ''}
-                      onChange={(e) => setFormState({ ...formState, movie_name: e.target.value })}
-                      required
-                    />
-                  </div>
-                  <div className="form-group">
-                    <label className="form-label">Theatre Name *</label>
-                    <input
-                      className="form-input"
-                      value={formState.theatre_name || ''}
-                      onChange={(e) => setFormState({ ...formState, theatre_name: e.target.value })}
-                      required
-                    />
-                  </div>
-                  <div className="form-group">
-                    <label className="form-label">Show Timings *</label>
-                    <input
-                      className="form-input"
-                      value={formState.show_timings || ''}
-                      onChange={(e) => setFormState({ ...formState, show_timings: e.target.value })}
-                      required
-                    />
-                  </div>
-                </>
-              ) : (
-                <>
-                  <div className="form-group">
-                    <label className="form-label">
-                      {activeSection === 'businesses' ? 'Business Name *' : 'Title *'}
-                    </label>
-                    <input
-                      className="form-input"
-                      value={formState.title || formState.name || ''}
-                      onChange={(e) =>
-                        setFormState({
-                          ...formState,
-                          title: e.target.value,
-                          name: activeSection === 'businesses' ? e.target.value : formState.name,
-                        })
-                      }
-                      required
-                    />
-                  </div>
-                  <div className="form-group">
-                    <label className="form-label">Description</label>
-                    <textarea
-                      className="form-textarea"
-                      rows={3}
-                      value={formState.description || ''}
-                      onChange={(e) =>
-                        setFormState({ ...formState, description: e.target.value })
-                      }
-                    />
-                  </div>
-                </>
-              )}
-
               <div className="form-group">
-                <label className="form-label">Photos (Optional)</label>
+                <label className="form-label">Description / Details</label>
+                <textarea
+                  className="form-textarea"
+                  value={formState.description || ''}
+                  onChange={(e) => setFormState({ ...formState, description: e.target.value })}
+                />
+              </div>
+              <div className="form-group">
+                <label className="form-label">Photos</label>
                 <input
                   type="file"
                   accept="image/*"
@@ -1025,41 +971,7 @@ export default function AdminDashboard({
                   onChange={(e) => setPhotoFiles(Array.from(e.target.files || []))}
                 />
               </div>
-
-              <div className="form-grid">
-                <div className="form-group">
-                  <label className="form-label">Expiry</label>
-                  <select
-                    className="form-select"
-                    value={formState.expiryOption || '1_week'}
-                    onChange={(e) =>
-                      setFormState({ ...formState, expiryOption: e.target.value })
-                    }
-                  >
-                    <option value="1_day">1 Day</option>
-                    <option value="1_week">1 Week</option>
-                    <option value="1_month">1 Month</option>
-                    <option value="never">Never</option>
-                    <option value="custom">Custom Date</option>
-                  </select>
-                </div>
-
-                {formState.expiryOption === 'custom' && (
-                  <div className="form-group">
-                    <label className="form-label">Custom Expiry Date</label>
-                    <input
-                      type="datetime-local"
-                      className="form-input"
-                      value={formState.customExpiry || ''}
-                      onChange={(e) =>
-                        setFormState({ ...formState, customExpiry: e.target.value })
-                      }
-                    />
-                  </div>
-                )}
-              </div>
-
-              <div style={{ display: 'flex', gap: '0.6rem', justifyContent: 'flex-end', marginTop: '1rem' }}>
+              <div style={{ display: 'flex', gap: '0.6rem', justifyContent: 'flex-end' }}>
                 <button
                   type="button"
                   className="btn btn-secondary btn-sm"
@@ -1068,7 +980,7 @@ export default function AdminDashboard({
                   Cancel
                 </button>
                 <button type="submit" className="btn btn-primary btn-sm" disabled={saving}>
-                  {saving ? 'Saving...' : 'Save'}
+                  {saving ? 'Saving...' : 'Save Post'}
                 </button>
               </div>
             </form>
