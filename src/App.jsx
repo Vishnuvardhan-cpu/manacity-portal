@@ -417,4 +417,4 @@ export default function App() {
 }
 ```[cite: 6]
 
-Commit that to `src/App.jsx` on `main`, wait for the **Actions** workflow to turn green, and then test adding or editing a post on your live site (`[https://vishnuvardhan-cpu.github.io/manacity-portal/](https://vishnuvardhan-cpu.github.io/manacity-portal/)`)[cite: 6]. If a toast says `DB sync warning:` or you see anything in **DevTools (`F12`) -> Network / Console**, paste it here and we'll resolve it immediately[cite: 6].
+Commit that to `src/App.jsx` on `main`, wait for the **Actions** workflow to turn green, and then test adding or editing a post on your live site (`[https://vishnuvardhan-cpu.github.io/manacity-portal/](https://vishnuvardhan-cpu.github.io/manacity-portal/)`)[cite: 6]. If a toast says `DB sync warning:` or you see anything in **DevTools
