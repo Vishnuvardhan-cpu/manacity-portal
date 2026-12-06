@@ -1,0 +1,997 @@
+import React, { useState } from 'react';
+import {
+  Shield,
+  LogOut,
+  Plus,
+  Check,
+  X,
+  Trash2,
+  Edit3,
+  Archive,
+  RotateCcw,
+  Users,
+  MapPin,
+  Lock,
+  MessageSquare,
+  QrCode,
+} from 'lucide-react';
+import { computeExpiryDate, uploadPhotos } from '../services/dataService';
+
+const SECTIONS = [
+  { id: 'home', label: 'Home' },
+  { id: 'wishes', label: 'Wishes & Greetings' },
+  { id: 'news', label: 'Local News' },
+  { id: 'market_rates', label: 'Vegetable Rates' },
+  { id: 'cinema', label: 'Cinema' },
+  { id: 'businesses', label: 'Businesses' },
+  { id: 'promotions', label: 'Promotions' },
+  { id: 'notices', label: 'Notices & Events' },
+];
+
+export default function AdminDashboard({
+  currentAdmin,
+  admins,
+  cities,
+  posts,
+  pendingAdminChanges,
+  wishRequests,
+  comments,
+  onLogin,
+  onLogout,
+  onProposeOrSavePost,
+  onDeletePost,
+  onToggleArchive,
+  onApproveAdminChange,
+  onRejectAdminChange,
+  onApproveWishRequest,
+  onRejectWishRequest,
+  onApproveComment,
+  onRejectComment,
+  onAddCity,
+  onSaveAdmin,
+  onOpenLightbox,
+}) {
+  const [email, setEmail] = useState('superadmin@manacity.in');
+  const [password, setPassword] = useState('ManaCity@2026');
+  const [loginError, setLoginError] = useState('');
+
+  const [adminTab, setAdminTab] = useState('content');
+  const [selectedSection, setSelectedSection] = useState('wishes');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState('all');
+
+  const [editingItem, setEditingItem] = useState(null);
+  const [formState, setFormState] = useState({});
+  const [photoFiles, setPhotoFiles] = useState([]);
+  const [saving, setSaving] = useState(false);
+
+  const [newCityName, setNewCityName] = useState('');
+  const [newCityState, setNewCityState] = useState('Andhra Pradesh');
+  const [newAdminForm, setNewAdminForm] = useState({
+    name: '',
+    email: '',
+    role: 'section_admin',
+    assigned_cities: ['all'],
+    assigned_sections: ['wishes'],
+  });
+
+  if (!currentAdmin) {
+    const handleAuthSubmit = (e) => {
+      e.preventDefault();
+      const matched = admins.find(
+        (a) => a.email.toLowerCase() === email.trim().toLowerCase() && a.active
+      );
+      if (!matched) {
+        setLoginError('Invalid or disabled administrator account.');
+        return;
+      }
+      setLoginError('');
+      onLogin(matched);
+    };
+
+    return (
+      <section style={{ maxWidth: '480px', margin: '2rem auto' }}>
+        <div className="form-card">
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', marginBottom: '1rem' }}>
+            <Lock size={22} color="#f97316" />
+            <h2>ManaCity Admin Login</h2>
+          </div>
+          <p style={{ color: 'var(--text-secondary)', fontSize: '0.86rem', marginBottom: '1.1rem' }}>
+            Sign in as Super Admin or a Section Admin. Role admin changes go to Super Admin for
+            approval before appearing on the public website.
+          </p>
+
+          {loginError && <div className="alert alert-error">{loginError}</div>}
+
+          <form onSubmit={handleAuthSubmit}>
+            <div className="form-group">
+              <label className="form-label">Admin Email</label>
+              <input
+                type="email"
+                className="form-input"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                required
+              />
+            </div>
+            <div className="form-group">
+              <label className="form-label">Password</label>
+              <input
+                type="password"
+                className="form-input"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                required
+              />
+            </div>
+            <button type="submit" className="btn btn-primary" style={{ width: '100%' }}>
+              Sign In to Admin Page
+            </button>
+          </form>
+
+          <div style={{ marginTop: '1.35rem', borderTop: '1px solid var(--border-color)', paddingTop: '1rem' }}>
+            <div style={{ fontSize: '0.76rem', fontWeight: 700, color: 'var(--text-secondary)', marginBottom: '0.5rem' }}>
+              QUICK ROLE ADMIN LOGIN:
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
+              {admins.map((adm) => (
+                <button
+                  key={adm.id}
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  style={{ justifyContent: 'space-between' }}
+                  onClick={() => onLogin(adm)}
+                >
+                  <span>{adm.name}</span>
+                  <span className="badge badge-orange">
+                    {adm.role === 'super_admin' ? 'Super Admin' : adm.assigned_sections[0]}
+                  </span>
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      </section>
+    );
+  }
+
+  const isSuperAdmin = currentAdmin.role === 'super_admin';
+
+  const canAccessSection = (secId) =>
+    isSuperAdmin ||
+    currentAdmin.assigned_sections.includes('all') ||
+    currentAdmin.assigned_sections.includes(secId);
+
+  const allowedSections = SECTIONS.filter((s) => canAccessSection(s.id));
+  const activeSection = canAccessSection(selectedSection)
+    ? selectedSection
+    : allowedSections[0]?.id || 'home';
+
+  const sectionItems = (posts[activeSection] || []).filter((item) => {
+    if (statusFilter !== 'all' && item.status !== statusFilter) return false;
+    const text = `${item.title || ''} ${item.name || ''} ${item.vegetable_name || ''} ${
+      item.movie_name || ''
+    }`.toLowerCase();
+    return text.includes(searchQuery.toLowerCase());
+  });
+
+  const pendingComments = comments.filter((c) => c.status === 'pending');
+
+  const openModal = (item = null) => {
+    setEditingItem(item || { isNew: true });
+    setPhotoFiles([]);
+    setFormState(
+      item || {
+        city_id: cities[0]?.id || 'palamaner',
+        category: 'General',
+        type: 'Important Notice',
+        unit: 'kg',
+        featured: false,
+        sponsored: false,
+        status: 'published',
+        expiryOption: '1_week',
+        customExpiry: '',
+      }
+    );
+  };
+
+  const handleSaveModal = async (e) => {
+    e.preventDefault();
+    try {
+      setSaving(true);
+      const uploaded = photoFiles.length > 0 ? await uploadPhotos(photoFiles, activeSection) : [];
+      const expiresAt =
+        formState.expiryOption !== undefined
+          ? computeExpiryDate(formState.expiryOption, formState.customExpiry)
+          : formState.expires_at || null;
+
+      const payload = {
+        ...formState,
+        id: editingItem?.id || `${activeSection}-${Date.now()}`,
+        expires_at: expiresAt,
+        created_at: formState.created_at || new Date().toISOString(),
+        updated_date: new Date().toISOString().slice(0, 10),
+      };
+
+      if (uploaded.length > 0) {
+        if (activeSection === 'wishes' || activeSection === 'businesses') {
+          payload.photos = [...(formState.photos || []), ...uploaded].slice(0, 4);
+        } else if (activeSection === 'cinema') {
+          payload.poster = uploaded[0];
+        } else if (activeSection === 'promotions') {
+          payload.image = uploaded[0];
+        } else {
+          payload.photo = uploaded[0];
+        }
+      }
+
+      onProposeOrSavePost(activeSection, payload, editingItem?.isNew ? 'create' : 'update');
+      setEditingItem(null);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <section>
+      <div
+        className="card"
+        style={{
+          marginBottom: '1.5rem',
+          flexDirection: 'row',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          flexWrap: 'wrap',
+        }}
+      >
+        <div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+            <Shield size={20} color="#f97316" />
+            <h3>{currentAdmin.name}</h3>
+            <span className="badge badge-orange">
+              {isSuperAdmin ? 'SUPER ADMIN' : `SECTION ADMIN: ${allowedSections.map((s) => s.label).join(', ')}`}
+            </span>
+          </div>
+          <p style={{ fontSize: '0.84rem', color: 'var(--text-secondary)', marginTop: '0.25rem' }}>
+            {isSuperAdmin
+              ? 'Full control over all sections, cities, admins, wish payment verifications, and comments.'
+              : 'Changes you make are submitted to Super Admin for approval before going live.'}
+          </p>
+        </div>
+
+        <button className="btn btn-secondary btn-sm" onClick={onLogout}>
+          <LogOut size={15} /> Logout
+        </button>
+      </div>
+
+      {/* Stats */}
+      <div className="stat-grid">
+        <div className="stat-card">
+          <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>Role Admin Changes Pending</div>
+          <div className="stat-value" style={{ color: '#fbbf24' }}>{pendingAdminChanges.length}</div>
+        </div>
+        <div className="stat-card">
+          <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>Wish Payment Requests</div>
+          <div className="stat-value" style={{ color: '#f472b6' }}>{wishRequests.length}</div>
+        </div>
+        <div className="stat-card">
+          <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>Comments Awaiting Approval</div>
+          <div className="stat-value" style={{ color: '#22d3ee' }}>{pendingComments.length}</div>
+        </div>
+        <div className="stat-card">
+          <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>Active Cities</div>
+          <div className="stat-value" style={{ color: '#34d399' }}>
+            {cities.filter((c) => c.active).length}
+          </div>
+        </div>
+      </div>
+
+      {/* Tabs */}
+      <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap', marginBottom: '1.5rem' }}>
+        <button
+          className={`btn btn-sm ${adminTab === 'content' ? 'btn-primary' : 'btn-secondary'}`}
+          onClick={() => setAdminTab('content')}
+        >
+          Manage Assigned Sections
+        </button>
+
+        {isSuperAdmin && (
+          <>
+            <button
+              className={`btn btn-sm ${adminTab === 'admin_changes' ? 'btn-primary' : 'btn-secondary'}`}
+              onClick={() => setAdminTab('admin_changes')}
+            >
+              Role Admin Approvals ({pendingAdminChanges.length})
+            </button>
+            <button
+              className={`btn btn-sm ${adminTab === 'wish_payments' ? 'btn-primary' : 'btn-secondary'}`}
+              onClick={() => setAdminTab('wish_payments')}
+            >
+              <QrCode size={15} /> Wish & Scanner Approvals ({wishRequests.length})
+            </button>
+            <button
+              className={`btn btn-sm ${adminTab === 'comments' ? 'btn-primary' : 'btn-secondary'}`}
+              onClick={() => setAdminTab('comments')}
+            >
+              <MessageSquare size={15} /> Comment Approvals ({pendingComments.length})
+            </button>
+            <button
+              className={`btn btn-sm ${adminTab === 'cities' ? 'btn-primary' : 'btn-secondary'}`}
+              onClick={() => setAdminTab('cities')}
+            >
+              <MapPin size={15} /> Manage Cities
+            </button>
+            <button
+              className={`btn btn-sm ${adminTab === 'admins' ? 'btn-primary' : 'btn-secondary'}`}
+              onClick={() => setAdminTab('admins')}
+            >
+              <Users size={15} /> Manage Admins
+            </button>
+          </>
+        )}
+      </div>
+
+      {/* TAB 1: ASSIGNED SECTION CONTENT */}
+      {adminTab === 'content' && (
+        <div>
+          <div
+            style={{
+              display: 'flex',
+              gap: '0.75rem',
+              flexWrap: 'wrap',
+              justifyContent: 'space-between',
+              marginBottom: '1rem',
+            }}
+          >
+            <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+              <select
+                className="form-select"
+                value={activeSection}
+                onChange={(e) => setSelectedSection(e.target.value)}
+              >
+                {allowedSections.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.label}
+                  </option>
+                ))}
+              </select>
+
+              <select
+                className="form-select"
+                value={statusFilter}
+                onChange={(e) => setStatusFilter(e.target.value)}
+              >
+                <option value="all">All Statuses</option>
+                <option value="published">Published</option>
+                <option value="archived">Archived / Expired</option>
+              </select>
+
+              <input
+                type="text"
+                className="form-input"
+                placeholder="Search posts..."
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+              />
+            </div>
+
+            <button className="btn btn-primary btn-sm" onClick={() => openModal(null)}>
+              <Plus size={16} /> {isSuperAdmin ? 'Add New Post' : 'Propose New Post'}
+            </button>
+          </div>
+
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Title / Item</th>
+                  <th>City</th>
+                  <th>Status</th>
+                  <th>Expiry</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {sectionItems.map((item) => {
+                  const displayTitle =
+                    item.title || item.name || item.vegetable_name || item.movie_name;
+                  return (
+                    <tr key={item.id}>
+                      <td style={{ fontWeight: 700 }}>{displayTitle}</td>
+                      <td>{item.city_id}</td>
+                      <td>
+                        <span
+                          className={`badge ${
+                            item.status === 'published' ? 'badge-emerald' : 'badge-amber'
+                          }`}
+                        >
+                          {item.status}
+                        </span>
+                      </td>
+                      <td style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
+                        {item.expires_at
+                          ? new Date(item.expires_at).toLocaleDateString()
+                          : 'Never Expires'}
+                      </td>
+                      <td>
+                        <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
+                          <button
+                            className="btn btn-secondary btn-sm"
+                            onClick={() => openModal(item)}
+                            title="Edit"
+                          >
+                            <Edit3 size={14} />
+                          </button>
+                          <button
+                            className="btn btn-secondary btn-sm"
+                            onClick={() => onToggleArchive(activeSection, item.id)}
+                            title={item.status === 'archived' ? 'Restore' : 'Archive'}
+                          >
+                            {item.status === 'archived' ? (
+                              <RotateCcw size={14} color="#34d399" />
+                            ) : (
+                              <Archive size={14} color="#fbbf24" />
+                            )}
+                          </button>
+                          <button
+                            className="btn btn-danger btn-sm"
+                            onClick={() => {
+                              if (window.confirm('Delete this post?')) {
+                                onDeletePost(activeSection, item.id);
+                              }
+                            }}
+                            title="Delete"
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 2: ROLE ADMIN CHANGES APPROVAL (SUPER ADMIN ONLY) */}
+      {adminTab === 'admin_changes' && isSuperAdmin && (
+        <div className="grid-2">
+          {pendingAdminChanges.length === 0 ? (
+            <p style={{ color: 'var(--text-secondary)' }}>No pending changes from section admins.</p>
+          ) : (
+            pendingAdminChanges.map((chg) => (
+              <div key={chg.id} className="card">
+                <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                  <span className="badge badge-amber">
+                    {chg.section.toUpperCase()} • {chg.action.toUpperCase()}
+                  </span>
+                  <span style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
+                    By {chg.submitted_by_name}
+                  </span>
+                </div>
+                <h3>
+                  {chg.payload?.title ||
+                    chg.payload?.name ||
+                    chg.payload?.vegetable_name ||
+                    chg.payload?.movie_name}
+                </h3>
+                <p style={{ fontSize: '0.88rem', color: 'var(--text-secondary)' }}>
+                  {chg.payload?.description ||
+                    (chg.payload?.today_price ? `New Price: ₹${chg.payload.today_price}` : '')}
+                </p>
+                <div style={{ display: 'flex', gap: '0.5rem' }}>
+                  <button
+                    className="btn btn-success btn-sm"
+                    onClick={() => onApproveAdminChange(chg)}
+                  >
+                    <Check size={15} /> Approve & Publish
+                  </button>
+                  <button
+                    className="btn btn-danger btn-sm"
+                    onClick={() => onRejectAdminChange(chg.id)}
+                  >
+                    <X size={15} /> Reject
+                  </button>
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+      )}
+
+      {/* TAB 3: WISHES + PAYMENT SCANNER SCREENSHOT VERIFICATION (SUPER ADMIN ONLY) */}
+      {adminTab === 'wish_payments' && isSuperAdmin && (
+        <div className="grid-2">
+          {wishRequests.length === 0 ? (
+            <p style={{ color: 'var(--text-secondary)' }}>No wish payment requests pending verification.</p>
+          ) : (
+            wishRequests.map((req) => (
+              <div key={req.id} className="card">
+                <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                  <span className="badge badge-pink">{req.category}</span>
+                  <span className="badge badge-amber">Payment Screenshot Pending</span>
+                </div>
+                <h3>{req.title}</h3>
+                <p style={{ fontSize: '0.9rem', color: 'var(--text-secondary)' }}>{req.description}</p>
+                <p style={{ fontSize: '0.82rem' }}>
+                  Sender: <strong>{req.sender_name}</strong> ({req.contact || 'No phone'})
+                </p>
+
+                {req.payment_screenshot && (
+                  <div>
+                    <div style={{ fontSize: '0.78rem', fontWeight: 700, color: '#fb923c', marginBottom: '0.35rem' }}>
+                      Payment Scanner Screenshot (Click to enlarge):
+                    </div>
+                    <img
+                      src={req.payment_screenshot}
+                      alt="Payment verification screenshot"
+                      style={{
+                        width: '100%',
+                        height: '170px',
+                        objectFit: 'cover',
+                        borderRadius: '10px',
+                        cursor: 'pointer',
+                        border: '1px solid rgba(255,255,255,0.15)',
+                      }}
+                      onClick={() => onOpenLightbox([req.payment_screenshot], 0)}
+                    />
+                  </div>
+                )}
+
+                <div style={{ display: 'flex', gap: '0.5rem' }}>
+                  <button
+                    className="btn btn-success btn-sm"
+                    onClick={() => onApproveWishRequest(req)}
+                  >
+                    <Check size={15} /> Verify Payment & Publish Wish
+                  </button>
+                  <button
+                    className="btn btn-danger btn-sm"
+                    onClick={() => onRejectWishRequest(req.id)}
+                  >
+                    <X size={15} /> Reject
+                  </button>
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+      )}
+
+      {/* TAB 4: COMMENT MODERATION (SUPER ADMIN ONLY) */}
+      {adminTab === 'comments' && isSuperAdmin && (
+        <div className="grid-2">
+          {pendingComments.length === 0 ? (
+            <p style={{ color: 'var(--text-secondary)' }}>No pending comments to approve.</p>
+          ) : (
+            pendingComments.map((cmt) => (
+              <div key={cmt.id} className="card">
+                <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                  <span className="badge badge-cyan">{cmt.section.toUpperCase()}</span>
+                  <span style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
+                    By {cmt.author_name}
+                  </span>
+                </div>
+                <p style={{ fontSize: '0.94rem' }}>"{cmt.message}"</p>
+                <div style={{ display: 'flex', gap: '0.5rem' }}>
+                  <button
+                    className="btn btn-success btn-sm"
+                    onClick={() => onApproveComment(cmt.id)}
+                  >
+                    <Check size={15} /> Approve for Public
+                  </button>
+                  <button
+                    className="btn btn-danger btn-sm"
+                    onClick={() => onRejectComment(cmt.id)}
+                  >
+                    <X size={15} /> Delete Comment
+                  </button>
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+      )}
+
+      {/* TAB 5: CITIES (SUPER ADMIN ONLY) */}
+      {adminTab === 'cities' && isSuperAdmin && (
+        <div className="form-card">
+          <h3 style={{ marginBottom: '1rem' }}>Add New City</h3>
+          <div className="form-grid" style={{ marginBottom: '1rem' }}>
+            <input
+              className="form-input"
+              placeholder="City Name (e.g., Madanapalle)"
+              value={newCityName}
+              onChange={(e) => setNewCityName(e.target.value)}
+            />
+            <input
+              className="form-input"
+              placeholder="State"
+              value={newCityState}
+              onChange={(e) => setNewCityState(e.target.value)}
+            />
+            <button
+              className="btn btn-primary"
+              onClick={() => {
+                if (!newCityName.trim()) return;
+                onAddCity({
+                  id: newCityName.trim().toLowerCase().replace(/\s+/g, '-'),
+                  name: newCityName.trim(),
+                  state: newCityState.trim(),
+                  tagline: `${newCityName.trim()} is full of stories`,
+                  active: true,
+                });
+                setNewCityName('');
+              }}
+            >
+              Add City
+            </button>
+          </div>
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>City</th>
+                  <th>State</th>
+                  <th>Tagline</th>
+                </tr>
+              </thead>
+              <tbody>
+                {cities.map((c) => (
+                  <tr key={c.id}>
+                    <td style={{ fontWeight: 700 }}>{c.name}</td>
+                    <td>{c.state}</td>
+                    <td>{c.tagline}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 6: ADMINS (SUPER ADMIN ONLY) */}
+      {adminTab === 'admins' && isSuperAdmin && (
+        <div className="form-card">
+          <h3 style={{ marginBottom: '1rem' }}>Assign Section Admin</h3>
+          <div className="form-grid">
+            <input
+              className="form-input"
+              placeholder="Admin Name"
+              value={newAdminForm.name}
+              onChange={(e) => setNewAdminForm({ ...newAdminForm, name: e.target.value })}
+            />
+            <input
+              className="form-input"
+              placeholder="Admin Email"
+              value={newAdminForm.email}
+              onChange={(e) => setNewAdminForm({ ...newAdminForm, email: e.target.value })}
+            />
+            <select
+              className="form-select"
+              value={newAdminForm.assigned_sections[0]}
+              onChange={(e) =>
+                setNewAdminForm({ ...newAdminForm, assigned_sections: [e.target.value] })
+              }
+            >
+              {SECTIONS.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.label} Admin
+                </option>
+              ))}
+            </select>
+            <button
+              className="btn btn-primary"
+              onClick={() => {
+                if (!newAdminForm.name || !newAdminForm.email) return;
+                onSaveAdmin({
+                  ...newAdminForm,
+                  id: `adm-${Date.now()}`,
+                  role: 'section_admin',
+                  assigned_cities: ['all'],
+                  active: true,
+                });
+                setNewAdminForm({
+                  name: '',
+                  email: '',
+                  role: 'section_admin',
+                  assigned_cities: ['all'],
+                  assigned_sections: ['wishes'],
+                });
+              }}
+            >
+              Save Admin
+            </button>
+          </div>
+
+          <div className="table-wrap" style={{ marginTop: '1.25rem' }}>
+            <table>
+              <thead>
+                <tr>
+                  <th>Name</th>
+                  <th>Email</th>
+                  <th>Role / Assigned Section</th>
+                </tr>
+              </thead>
+              <tbody>
+                {admins.map((a) => (
+                  <tr key={a.id}>
+                    <td style={{ fontWeight: 700 }}>{a.name}</td>
+                    <td>{a.email}</td>
+                    <td>
+                      <span className="badge badge-orange">
+                        {a.role === 'super_admin' ? 'Super Admin' : a.assigned_sections.join(', ')}
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* ADD / EDIT POST MODAL */}
+      {editingItem && (
+        <div className="modal-backdrop" onClick={() => setEditingItem(null)}>
+          <div className="modal-box" onClick={(e) => e.stopPropagation()}>
+            <h3 style={{ marginBottom: '1rem' }}>
+              {editingItem.isNew ? `Add New in ${activeSection}` : 'Edit Post'}
+            </h3>
+            <form onSubmit={handleSaveModal}>
+              <div className="form-group">
+                <label className="form-label">City</label>
+                <select
+                  className="form-select"
+                  value={formState.city_id || 'palamaner'}
+                  onChange={(e) => setFormState({ ...formState, city_id: e.target.value })}
+                >
+                  {cities.map((c) => (
+                    <option key={c.id} value={c.id}>{c.name}</option>
+                  ))}
+                </select>
+              </div>
+
+              {activeSection === 'market_rates' ? (
+                <>
+                  <div className="form-group">
+                    <label className="form-label">Vegetable / Item Name *</label>
+                    <input
+                      className="form-input"
+                      value={formState.vegetable_name || ''}
+                      onChange={(e) =>
+                        setFormState({ ...formState, vegetable_name: e.target.value })
+                      }
+                      required
+                    />
+                  </div>
+                  <div className="form-grid">
+                    <div className="form-group">
+                      <label className="form-label">Today&apos;s Price (₹) *</label>
+                      <input
+                        type="number"
+                        className="form-input"
+                        value={formState.today_price || ''}
+                        onChange={(e) =>
+                          setFormState({ ...formState, today_price: Number(e.target.value) })
+                        }
+                        required
+                      />
+                    </div>
+                    <div className="form-group">
+                      <label className="form-label">Previous Price (₹)</label>
+                      <input
+                        type="number"
+                        className="form-input"
+                        value={formState.previous_price || ''}
+                        onChange={(e) =>
+                          setFormState({ ...formState, previous_price: Number(e.target.value) })
+                        }
+                      />
+                    </div>
+                    <div className="form-group">
+                      <label className="form-label">Unit</label>
+                      <select
+                        className="form-select"
+                        value={formState.unit || 'kg'}
+                        onChange={(e) => setFormState({ ...formState, unit: e.target.value })}
+                      >
+                        <option value="kg">kg</option>
+                        <option value="dozen">dozen</option>
+                        <option value="piece">piece</option>
+                      </select>
+                    </div>
+                  </div>
+                </>
+              ) : activeSection === 'cinema' ? (
+                <>
+                  <div className="form-group">
+                    <label className="form-label">Movie Name *</label>
+                    <input
+                      className="form-input"
+                      value={formState.movie_name || ''}
+                      onChange={(e) => setFormState({ ...formState, movie_name: e.target.value })}
+                      required
+                    />
+                  </div>
+                  <div className="form-group">
+                    <label className="form-label">Theatre Name *</label>
+                    <input
+                      className="form-input"
+                      value={formState.theatre_name || ''}
+                      onChange={(e) => setFormState({ ...formState, theatre_name: e.target.value })}
+                      required
+                    />
+                  </div>
+                  <div className="form-group">
+                    <label className="form-label">Show Timings *</label>
+                    <input
+                      className="form-input"
+                      value={formState.show_timings || ''}
+                      onChange={(e) => setFormState({ ...formState, show_timings: e.target.value })}
+                      required
+                    />
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="form-group">
+                    <label className="form-label">
+                      {activeSection === 'businesses' ? 'Business Name *' : 'Title *'}
+                    </label>
+                    <input
+                      className="form-input"
+                      value={formState.title || formState.name || ''}
+                      onChange={(e) =>
+                        setFormState({
+                          ...formState,
+                          title: e.target.value,
+                          name: e.target.value,
+                        })
+                      }
+                      required
+                    />
+                  </div>
+                  <div className="form-group">
+                    <label className="form-label">Description *</label>
+                    <textarea
+                      rows={3}
+                      className="form-textarea"
+                      value={formState.description || ''}
+                      onChange={(e) => setFormState({ ...formState, description: e.target.value })}
+                      required
+                    />
+                  </div>
+                </>
+              )}
+
+              {activeSection === 'businesses' && (
+                <div className="form-grid">
+                  <div className="form-group">
+                    <label className="form-label">Category</label>
+                    <input
+                      className="form-input"
+                      value={formState.category || ''}
+                      onChange={(e) => setFormState({ ...formState, category: e.target.value })}
+                    />
+                  </div>
+                  <div className="form-group">
+                    <label className="form-label">Address</label>
+                    <input
+                      className="form-input"
+                      value={formState.address || ''}
+                      onChange={(e) => setFormState({ ...formState, address: e.target.value })}
+                    />
+                  </div>
+                  <div className="form-group">
+                    <label className="form-label">Phone / WhatsApp</label>
+                    <input
+                      className="form-input"
+                      value={formState.phone || ''}
+                      onChange={(e) =>
+                        setFormState({
+                          ...formState,
+                          phone: e.target.value,
+                          whatsapp: e.target.value,
+                        })
+                      }
+                    />
+                  </div>
+                  <div className="form-group">
+                    <label className="form-label">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(formState.featured)}
+                        onChange={(e) =>
+                          setFormState({ ...formState, featured: e.target.checked })
+                        }
+                      />{' '}
+                      Featured Business
+                    </label>
+                  </div>
+                </div>
+              )}
+
+              {activeSection === 'promotions' && (
+                <div className="form-group">
+                  <label className="form-label">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(formState.sponsored)}
+                      onChange={(e) =>
+                        setFormState({ ...formState, sponsored: e.target.checked })
+                      }
+                    />{' '}
+                    Sponsored Label
+                  </label>
+                </div>
+              )}
+
+              <div className="form-grid">
+                <div className="form-group">
+                  <label className="form-label">Automatic Expiry</label>
+                  <select
+                    className="form-select"
+                    value={formState.expiryOption || '1_week'}
+                    onChange={(e) => setFormState({ ...formState, expiryOption: e.target.value })}
+                  >
+                    <option value="1_day">1 Day</option>
+                    <option value="1_week">1 Week</option>
+                    <option value="1_month">1 Month</option>
+                    <option value="never">Never Expire</option>
+                    <option value="custom">Custom Expiry Date</option>
+                  </select>
+                </div>
+
+                {formState.expiryOption === 'custom' && (
+                  <div className="form-group">
+                    <label className="form-label">Custom Expiry Date</label>
+                    <input
+                      type="date"
+                      className="form-input"
+                      value={formState.customExpiry || ''}
+                      onChange={(e) =>
+                        setFormState({ ...formState, customExpiry: e.target.value })
+                      }
+                    />
+                  </div>
+                )}
+              </div>
+
+              {activeSection !== 'market_rates' && (
+                <div className="form-group">
+                  <label className="form-label">Upload Photo(s)</label>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    multiple={activeSection === 'wishes' || activeSection === 'businesses'}
+                    onChange={(e) => setPhotoFiles(Array.from(e.target.files || []))}
+                  />
+                </div>
+              )}
+
+              <div style={{ display: 'flex', gap: '0.6rem', justifyContent: 'flex-end' }}>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => setEditingItem(null)}
+                >
+                  Cancel
+                </button>
+                <button type="submit" className="btn btn-primary" disabled={saving}>
+                  {saving
+                    ? 'Saving...'
+                    : isSuperAdmin
+                    ? 'Save & Publish'
+                    : 'Send to Super Admin for Approval'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
