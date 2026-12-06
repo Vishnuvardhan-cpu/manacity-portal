@@ -26,6 +26,17 @@ import {
 } from './services/dataService';
 import { supabase, isSupabaseConfigured } from './services/supabaseClient';
 
+const DEFAULT_SECTIONS = [
+  { id: 'home', label: 'Home', active: true, sort_order: 1 },
+  { id: 'wishes', label: 'Wishes & Greetings', active: true, sort_order: 2 },
+  { id: 'news', label: 'Local News', active: true, sort_order: 3 },
+  { id: 'market_rates', label: 'Vegetable Rates', active: true, sort_order: 4 },
+  { id: 'cinema', label: 'Cinema', active: true, sort_order: 5 },
+  { id: 'businesses', label: 'Businesses', active: true, sort_order: 6 },
+  { id: 'promotions', label: 'Promotions', active: true, sort_order: 7 },
+  { id: 'notices', label: 'Notices & Events', active: true, sort_order: 8 },
+];
+
 function mapProfileToAdmin(profile, fallbackEmail = '', fallbackId = '') {
   const role = profile?.role || 'none';
   const section = profile?.assigned_section || '';
@@ -75,6 +86,7 @@ export default function App() {
   const [cities, setCities] = useState(INITIAL_CITIES);
   const [selectedCityId, setSelectedCityId] = useState('palamaner');
   const [activeTab, setActiveTab] = useState('home');
+  const [sections, setSections] = useState(DEFAULT_SECTIONS);
 
   const [posts, setPosts] = useState(INITIAL_POSTS);
   const [pendingAdminChanges, setPendingAdminChanges] = useState(INITIAL_PENDING_ADMIN_CHANGES);
@@ -121,6 +133,18 @@ export default function App() {
       .catch((err) => {
         console.error('Supabase load fallback:', err);
       });
+
+    if (supabase) {
+      supabase
+        .from('sections')
+        .select('*')
+        .order('sort_order', { ascending: true })
+        .then(({ data, error }) => {
+          if (!active || error || !Array.isArray(data) || data.length === 0) return;
+          setSections(data);
+        })
+        .catch(() => {});
+    }
 
     return () => {
       active = false;
@@ -191,7 +215,7 @@ export default function App() {
         let changed = false;
 
         Object.keys(updated).forEach((section) => {
-          updated[section] = updated[section].map((item) => {
+          updated[section] = (updated[section] || []).map((item) => {
             if (
               item.status === 'published' &&
               item.expires_at &&
@@ -230,17 +254,17 @@ export default function App() {
           (!item.expires_at || new Date(item.expires_at).getTime() > now)
       );
 
-    return {
-      home: filterVisible(posts.home),
-      wishes: filterVisible(posts.wishes),
-      news: filterVisible(posts.news),
-      market_rates: filterVisible(posts.market_rates),
-      cinema: filterVisible(posts.cinema),
-      businesses: filterVisible(posts.businesses),
-      promotions: filterVisible(posts.promotions),
-      notices: filterVisible(posts.notices),
-    };
-  }, [posts, selectedCityId]);
+    const result = {};
+    sections.forEach((sec) => {
+      result[sec.id] = filterVisible(posts[sec.id]);
+    });
+    Object.keys(posts).forEach((key) => {
+      if (!result[key]) {
+        result[key] = filterVisible(posts[key]);
+      }
+    });
+    return result;
+  }, [posts, sections, selectedCityId]);
 
   const handleLogout = async () => {
     if (isSupabaseConfigured && supabase) {
@@ -346,6 +370,120 @@ export default function App() {
       expires_at: nextStatus === 'published' ? computeExpiryDate('1_week') : target.expires_at,
     };
     handleProposeOrSavePost(section, updated, 'update');
+  };
+
+  const handleAddSection = async (newSec) => {
+    if (currentAdmin?.role !== 'super_admin') {
+      throw new Error('Only Super Admin can add sections.');
+    }
+
+    const cleanId = (newSec.id || newSec.label || '')
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '_')
+      .replace(/^_+|_+$/g, '');
+    const cleanLabel = (newSec.label || '').trim();
+
+    if (!cleanId || !cleanLabel) {
+      throw new Error('Section name is required.');
+    }
+
+    const nextOrder =
+      sections.reduce((max, s) => Math.max(max, Number(s.sort_order) || 0), 0) + 1;
+
+    const sectionRecord = {
+      id: cleanId,
+      label: cleanLabel,
+      active: newSec.active !== false,
+      sort_order: nextOrder,
+    };
+
+    setSections((prev) => {
+      const exists = prev.some((s) => s.id === cleanId);
+      return exists
+        ? prev.map((s) => (s.id === cleanId ? { ...s, ...sectionRecord } : s))
+        : [...prev, sectionRecord];
+    });
+
+    setPosts((prev) => ({
+      ...prev,
+      [cleanId]: prev[cleanId] || [],
+    }));
+
+    if (isSupabaseConfigured && supabase) {
+      const { error } = await supabase
+        .from('sections')
+        .upsert(sectionRecord, { onConflict: 'id' });
+      if (error) {
+        showToast(`Section DB warning: ${error.message}`);
+      }
+    }
+
+    showToast(`Added section "${cleanLabel}".`);
+  };
+
+  const handleUpdateSection = async (secId, updates) => {
+    if (currentAdmin?.role !== 'super_admin') {
+      throw new Error('Only Super Admin can edit sections.');
+    }
+
+    const target = sections.find((s) => s.id === secId);
+    if (!target) return;
+
+    const cleanLabel = (updates.label ?? target.label).trim();
+    if (!cleanLabel) {
+      throw new Error('Section label cannot be empty.');
+    }
+
+    const updatedRecord = {
+      ...target,
+      label: cleanLabel,
+      active: updates.active !== undefined ? Boolean(updates.active) : target.active !== false,
+      sort_order:
+        updates.sort_order !== undefined ? Number(updates.sort_order) : target.sort_order || 0,
+    };
+
+    setSections((prev) =>
+      prev
+        .map((s) => (s.id === secId ? updatedRecord : s))
+        .sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0))
+    );
+
+    if (isSupabaseConfigured && supabase) {
+      const { error } = await supabase
+        .from('sections')
+        .upsert(updatedRecord, { onConflict: 'id' });
+      if (error) {
+        showToast(`Section update warning: ${error.message}`);
+      }
+    }
+
+    showToast(`Updated section "${cleanLabel}".`);
+  };
+
+  const handleDeleteSection = async (secId) => {
+    if (currentAdmin?.role !== 'super_admin') {
+      throw new Error('Only Super Admin can delete sections.');
+    }
+    if (secId === 'home') {
+      throw new Error('Home section cannot be deleted.');
+    }
+
+    setSections((prev) => prev.filter((s) => s.id !== secId));
+    setPosts((prev) => {
+      const copy = { ...prev };
+      delete copy[secId];
+      return copy;
+    });
+
+    if (isSupabaseConfigured && supabase) {
+      const { error } = await supabase.from('sections').delete().eq('id', secId);
+      if (error) {
+        showToast(`Section delete warning: ${error.message}`);
+      }
+    }
+
+    showToast(`Deleted section "${secId}".`);
   };
 
   const handleSubmitWishRequest = async (req) => {
@@ -616,6 +754,7 @@ export default function App() {
             currentAdmin={currentAdmin}
             admins={admins}
             cities={cities}
+            sections={sections}
             posts={posts}
             pendingAdminChanges={pendingAdminChanges}
             wishRequests={wishRequests}
@@ -625,6 +764,9 @@ export default function App() {
             onProposeOrSavePost={handleProposeOrSavePost}
             onDeletePost={handleDeletePost}
             onToggleArchive={handleToggleArchive}
+            onAddSection={handleAddSection}
+            onUpdateSection={handleUpdateSection}
+            onDeleteSection={handleDeleteSection}
             onApproveAdminChange={handleApproveAdminChange}
             onRejectAdminChange={handleRejectAdminChange}
             onApproveWishRequest={handleApproveWishRequest}
