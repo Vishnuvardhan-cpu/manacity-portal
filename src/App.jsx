@@ -1,4 +1,5 @@
 import { supabase, isSupabaseConfigured } from './supabaseClient';
+import { isSupabaseConfigured } from './services/supabaseClient';
 import { optimizeImage } from './imageOptimizer';
 
 const STORAGE_BUCKET = 'manacity-media';
