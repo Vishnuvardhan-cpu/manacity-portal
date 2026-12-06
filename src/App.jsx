@@ -28,6 +28,7 @@ import { supabase, isSupabaseConfigured } from './services/supabaseClient';
 
 function mapProfileToAdmin(profile, fallbackEmail = '', fallbackId = '') {
   const role = profile?.role || 'super_admin';
+  const section = profile?.assigned_section || '';
   return {
     id: profile?.id || fallbackId || `adm-${Date.now()}`,
     name: profile?.full_name || fallbackEmail.split('@')[0] || 'Admin',
@@ -35,11 +36,7 @@ function mapProfileToAdmin(profile, fallbackEmail = '', fallbackId = '') {
     role,
     assigned_cities: ['all'],
     assigned_sections:
-      role === 'super_admin'
-        ? ['all']
-        : profile?.assigned_section
-        ? [profile.assigned_section]
-        : [],
+      role === 'super_admin' ? ['all'] : section ? [section] : [],
     active: profile?.active ?? true,
   };
 }
@@ -367,6 +364,46 @@ export default function App() {
     showToast(`Added ${city.name}`);
   };
 
+  const handleSaveAdmin = async (adm) => {
+    const assignedSection =
+      adm.role === 'super_admin' ? null : adm.assigned_sections?.[0] || null;
+    const record = {
+      ...adm,
+      assigned_section: assignedSection,
+    };
+
+    setAdmins((prev) => {
+      const idx = prev.findIndex(
+        (item) => item.email?.toLowerCase() === adm.email?.toLowerCase()
+      );
+      if (idx >= 0) {
+        const copy = [...prev];
+        copy[idx] = { ...copy[idx], ...record };
+        return copy;
+      }
+      return [...prev, record];
+    });
+
+    if (isSupabaseConfigured && supabase) {
+      const { error } = await supabase.from('profiles').upsert(
+        {
+          id: adm.id,
+          email: adm.email.trim().toLowerCase(),
+          full_name: adm.name.trim(),
+          role: adm.role || 'section_admin',
+          assigned_section: assignedSection,
+          active: true,
+        },
+        { onConflict: 'email' }
+      );
+      if (error) {
+        showToast(`Profile save warning: ${error.message}`);
+        return;
+      }
+    }
+    showToast(`Saved ${adm.name} (${assignedSection || 'Super Admin'}).`);
+  };
+
   return (
     <div>
       <Navbar
@@ -421,7 +458,7 @@ export default function App() {
             onApproveComment={handleApproveComment}
             onRejectComment={handleRejectComment}
             onAddCity={handleAddCity}
-            onSaveAdmin={(adm) => setAdmins((prev) => [...prev, adm])}
+            onSaveAdmin={handleSaveAdmin}
             onOpenLightbox={(photos, index) => {
               setLightboxPhotos(photos);
               setLightboxIndex(index);
