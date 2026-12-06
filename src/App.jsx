@@ -27,12 +27,12 @@ import {
 import { supabase, isSupabaseConfigured } from './services/supabaseClient';
 
 function mapProfileToAdmin(profile, fallbackEmail = '', fallbackId = '') {
-  const role = profile?.role || 'super_admin';
+  const role = profile?.role || 'none';
   const section = profile?.assigned_section || '';
   return {
     id: profile?.id || fallbackId || `adm-${Date.now()}`,
     name: profile?.full_name || fallbackEmail.split('@')[0] || 'Admin',
-    email: profile?.email || fallbackEmail,
+    email: (profile?.email || fallbackEmail || '').trim().toLowerCase(),
     role,
     assigned_cities: ['all'],
     assigned_sections:
@@ -80,8 +80,12 @@ export default function App() {
         setPendingAdminChanges(remote.pendingAdminChanges);
         setWishRequests(remote.wishRequests);
         setComments(remote.comments);
-        if (remote.profiles) {
-          setAdmins(remote.profiles.map((p) => mapProfileToAdmin(p)));
+        if (Array.isArray(remote.profiles) && remote.profiles.length > 0) {
+          setAdmins(
+            remote.profiles
+              .map((p) => mapProfileToAdmin(p))
+              .filter((a) => a.role === 'super_admin' || a.role === 'section_admin')
+          );
         }
       })
       .catch((err) => {
@@ -104,18 +108,33 @@ export default function App() {
         return;
       }
 
-      const authEmail = (session.user.email || '').toLowerCase();
-      const { data: profile } = await supabase
+      const authEmail = (session.user.email || '').trim().toLowerCase();
+      const { data: profile, error } = await supabase
         .from('profiles')
         .select('*')
         .or(`id.eq.${session.user.id},email.ilike.${authEmail}`)
         .maybeSingle();
 
       if (!active) return;
-      if (profile && profile.active === false) {
-        await supabase.auth.signOut();
+
+      if (error || !profile) {
+        await supabase.auth.signOut().catch(() => {});
+        setCurrentAdmin(null);
+        showToast('No administrator profile found for this account.');
+        return;
+      }
+
+      if (profile.active === false) {
+        await supabase.auth.signOut().catch(() => {});
         setCurrentAdmin(null);
         showToast('Administrator account is disabled.');
+        return;
+      }
+
+      if (profile.role !== 'super_admin' && profile.role !== 'section_admin') {
+        await supabase.auth.signOut().catch(() => {});
+        setCurrentAdmin(null);
+        showToast('Account does not have admin role permissions.');
         return;
       }
 
@@ -218,13 +237,13 @@ export default function App() {
     if (currentAdmin?.role === 'super_admin') {
       applyPostDirectly(section, item);
       showToast('Published directly by Super Admin.');
-    } else {
+    } else if (currentAdmin?.role === 'section_admin') {
       const changeObj = {
         id: `chg-${Date.now()}`,
         section,
         action,
         submitted_by_name: currentAdmin?.name || 'Section Admin',
-        submitted_by_role: currentAdmin?.role || 'section_admin',
+        submitted_by_role: 'section_admin',
         payload: item,
         created_at: new Date().toISOString(),
       };
@@ -237,6 +256,7 @@ export default function App() {
   };
 
   const handleApproveAdminChange = (chg) => {
+    if (currentAdmin?.role !== 'super_admin') return;
     if (chg.action === 'delete') {
       setPosts((prev) => ({
         ...prev,
@@ -252,6 +272,7 @@ export default function App() {
   };
 
   const handleRejectAdminChange = (id) => {
+    if (currentAdmin?.role !== 'super_admin') return;
     setPendingAdminChanges((prev) => prev.filter((c) => c.id !== id));
     resolvePendingAdminChangeInDb(id, 'rejected').catch(console.error);
     showToast('Role admin change rejected.');
@@ -267,13 +288,13 @@ export default function App() {
         showToast(`DB sync warning: ${err.message}`)
       );
       showToast('Post removed.');
-    } else {
+    } else if (currentAdmin?.role === 'section_admin') {
       const changeObj = {
         id: `chg-${Date.now()}`,
         section,
         action: 'delete',
         submitted_by_name: currentAdmin?.name || 'Section Admin',
-        submitted_by_role: currentAdmin?.role || 'section_admin',
+        submitted_by_role: 'section_admin',
         payload: { id, title: `Delete item (${id})` },
         created_at: new Date().toISOString(),
       };
@@ -308,6 +329,7 @@ export default function App() {
   };
 
   const handleApproveWishRequest = (req) => {
+    if (currentAdmin?.role !== 'super_admin') return;
     const newWish = {
       id: `w-${Date.now()}`,
       city_id: req.city_id,
@@ -328,6 +350,7 @@ export default function App() {
   };
 
   const handleRejectWishRequest = (id) => {
+    if (currentAdmin?.role !== 'super_admin') return;
     setWishRequests((prev) => prev.filter((r) => r.id !== id));
     resolveWishRequestInDb(id, 'rejected').catch(console.error);
     showToast('Wish request rejected.');
@@ -345,6 +368,7 @@ export default function App() {
   };
 
   const handleApproveComment = (id) => {
+    if (currentAdmin?.role !== 'super_admin') return;
     setComments((prev) =>
       prev.map((c) => (c.id === id ? { ...c, status: 'approved' } : c))
     );
@@ -353,28 +377,50 @@ export default function App() {
   };
 
   const handleRejectComment = (id) => {
+    if (currentAdmin?.role !== 'super_admin') return;
     setComments((prev) => prev.filter((c) => c.id !== id));
     updateCommentStatusInDb(id, 'rejected').catch(console.error);
     showToast('Comment rejected.');
   };
 
   const handleAddCity = (city) => {
+    if (currentAdmin?.role !== 'super_admin') return;
     setCities((prev) => [...prev, city]);
     insertCityToDb(city).catch((err) => showToast(`DB sync warning: ${err.message}`));
     showToast(`Added ${city.name}`);
   };
 
   const handleSaveAdmin = async (adm) => {
-    const assignedSection =
-      adm.role === 'super_admin' ? null : adm.assigned_sections?.[0] || null;
+    if (currentAdmin?.role !== 'super_admin') return;
+
+    const cleanEmail = (adm.email || '').trim().toLowerCase();
+    const cleanName = (adm.name || '').trim();
+    const assignedSection = adm.assigned_sections?.[0] || 'wishes';
+
+    // Enforce single Super Admin: never allow creating or demoting another super_admin here
+    const existingSuperAdmin = admins.find((a) => a.role === 'super_admin');
+    if (
+      existingSuperAdmin &&
+      existingSuperAdmin.email.toLowerCase() === cleanEmail
+    ) {
+      showToast('The Super Admin account cannot be modified here.');
+      return;
+    }
+
     const record = {
-      ...adm,
+      id: adm.id || `sec-adm-${Date.now()}`,
+      name: cleanName,
+      email: cleanEmail,
+      role: 'section_admin',
+      assigned_cities: ['all'],
+      assigned_sections: [assignedSection],
       assigned_section: assignedSection,
+      active: true,
     };
 
     setAdmins((prev) => {
       const idx = prev.findIndex(
-        (item) => item.email?.toLowerCase() === adm.email?.toLowerCase()
+        (item) => (item.email || '').toLowerCase() === cleanEmail
       );
       if (idx >= 0) {
         const copy = [...prev];
@@ -385,23 +431,72 @@ export default function App() {
     });
 
     if (isSupabaseConfigured && supabase) {
+      const { data: existingRow } = await supabase
+        .from('profiles')
+        .select('id')
+        .ilike('email', cleanEmail)
+        .maybeSingle();
+
+      const profileId = existingRow?.id || record.id;
+
       const { error } = await supabase.from('profiles').upsert(
         {
-          id: adm.id,
-          email: adm.email.trim().toLowerCase(),
-          full_name: adm.name.trim(),
-          role: adm.role || 'section_admin',
+          id: profileId,
+          email: cleanEmail,
+          full_name: cleanName,
+          role: 'section_admin',
           assigned_section: assignedSection,
           active: true,
         },
-        { onConflict: 'email' }
+        { onConflict: 'id' }
       );
+
       if (error) {
         showToast(`Profile save warning: ${error.message}`);
         return;
       }
     }
-    showToast(`Saved ${adm.name} (${assignedSection || 'Super Admin'}).`);
+
+    showToast(`Saved Section Admin ${cleanName} (${assignedSection}).`);
+  };
+
+  const handleRemoveSectionAdmin = async (adminToRemove) => {
+    if (currentAdmin?.role !== 'super_admin') return;
+    if (!adminToRemove || adminToRemove.role === 'super_admin') {
+      showToast('Super Admin cannot be removed.');
+      return;
+    }
+
+    const targetEmail = (adminToRemove.email || '').trim().toLowerCase();
+
+    setAdmins((prev) =>
+      prev.filter(
+        (a) =>
+          a.role === 'super_admin' ||
+          (a.id !== adminToRemove.id && (a.email || '').toLowerCase() !== targetEmail)
+      )
+    );
+
+    if (isSupabaseConfigured && supabase) {
+      let query = supabase
+        .from('profiles')
+        .delete()
+        .eq('role', 'section_admin');
+
+      if (targetEmail) {
+        query = query.ilike('email', targetEmail);
+      } else {
+        query = query.eq('id', adminToRemove.id);
+      }
+
+      const { error } = await query;
+      if (error) {
+        showToast(`Remove warning: ${error.message}`);
+        return;
+      }
+    }
+
+    showToast(`Removed Section Admin ${adminToRemove.name || targetEmail}.`);
   };
 
   return (
@@ -459,6 +554,7 @@ export default function App() {
             onRejectComment={handleRejectComment}
             onAddCity={handleAddCity}
             onSaveAdmin={handleSaveAdmin}
+            onRemoveSectionAdmin={handleRemoveSectionAdmin}
             onOpenLightbox={(photos, index) => {
               setLightboxPhotos(photos);
               setLightboxIndex(index);
