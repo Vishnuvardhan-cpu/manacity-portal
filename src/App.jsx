@@ -11,7 +11,20 @@ import {
   INITIAL_COMMENTS,
   INITIAL_ADMINS,
 } from './services/seedData';
-import { computeExpiryDate } from './services/dataService';
+import {
+  computeExpiryDate,
+  fetchAllSupabaseData,
+  upsertSectionPostToDb,
+  deleteSectionPostFromDb,
+  insertPendingAdminChangeToDb,
+  resolvePendingAdminChangeInDb,
+  insertWishRequestToDb,
+  resolveWishRequestInDb,
+  insertCommentToDb,
+  updateCommentStatusInDb,
+  insertCityToDb,
+} from './services/dataService';
+import { isSupabaseConfigured } from './services/supabaseClient';
 
 export default function App() {
   const [cities, setCities] = useState(INITIAL_CITIES);
@@ -35,6 +48,52 @@ export default function App() {
   };
 
   useEffect(() => {
+    let active = true;
+    if (!isSupabaseConfigured) return;
+
+    fetchAllSupabaseData({
+      cities: INITIAL_CITIES,
+      posts: INITIAL_POSTS,
+      pendingAdminChanges: INITIAL_PENDING_ADMIN_CHANGES,
+      wishRequests: INITIAL_WISH_REQUESTS,
+      comments: INITIAL_COMMENTS,
+    })
+      .then((remote) => {
+        if (!active || !remote) return;
+        setCities(remote.cities);
+        setPosts(remote.posts);
+        setPendingAdminChanges(remote.pendingAdminChanges);
+        setWishRequests(remote.wishRequests);
+        setComments(remote.comments);
+        if (remote.profiles) {
+          setAdmins(
+            remote.profiles.map((p) => ({
+              id: p.id,
+              name: p.full_name,
+              email: p.email,
+              role: p.role,
+              assigned_cities: ['all'],
+              assigned_sections:
+                p.role === 'super_admin'
+                  ? ['all']
+                  : p.assigned_section
+                  ? [p.assigned_section]
+                  : [],
+              active: p.active,
+            }))
+          );
+        }
+      })
+      .catch((err) => {
+        console.error('Supabase load fallback:', err);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
     const checkExpirations = () => {
       const now = Date.now();
       setPosts((prev) => {
@@ -49,7 +108,9 @@ export default function App() {
               new Date(item.expires_at).getTime() <= now
             ) {
               changed = true;
-              return { ...item, status: 'archived' };
+              const archivedItem = { ...item, status: 'archived' };
+              upsertSectionPostToDb(section, archivedItem).catch(console.error);
+              return archivedItem;
             }
             return item;
           });
@@ -100,6 +161,9 @@ export default function App() {
         [section]: exists ? list.map((p) => (p.id === item.id ? item : p)) : [item, ...list],
       };
     });
+    upsertSectionPostToDb(section, item).catch((err) =>
+      showToast(`DB sync warning: ${err.message}`)
+    );
   };
 
   const handleProposeOrSavePost = (section, item, action = 'update') => {
@@ -107,18 +171,19 @@ export default function App() {
       applyPostDirectly(section, item);
       showToast('Published directly by Super Admin.');
     } else {
-      setPendingAdminChanges((prev) => [
-        {
-          id: `chg-${Date.now()}`,
-          section,
-          action,
-          submitted_by_name: currentAdmin?.name || 'Section Admin',
-          submitted_by_role: currentAdmin?.role || 'section_admin',
-          payload: item,
-          created_at: new Date().toISOString(),
-        },
-        ...prev,
-      ]);
+      const changeObj = {
+        id: `chg-${Date.now()}`,
+        section,
+        action,
+        submitted_by_name: currentAdmin?.name || 'Section Admin',
+        submitted_by_role: currentAdmin?.role || 'section_admin',
+        payload: item,
+        created_at: new Date().toISOString(),
+      };
+      setPendingAdminChanges((prev) => [changeObj, ...prev]);
+      insertPendingAdminChangeToDb(changeObj).catch((err) =>
+        showToast(`DB sync warning: ${err.message}`)
+      );
       showToast('Sent to Super Admin for approval before going live.');
     }
   };
@@ -129,11 +194,19 @@ export default function App() {
         ...prev,
         [chg.section]: (prev[chg.section] || []).filter((p) => p.id !== chg.payload.id),
       }));
+      deleteSectionPostFromDb(chg.section, chg.payload.id).catch(console.error);
     } else {
       applyPostDirectly(chg.section, { ...chg.payload, status: chg.payload.status || 'published' });
     }
     setPendingAdminChanges((prev) => prev.filter((c) => c.id !== chg.id));
+    resolvePendingAdminChangeInDb(chg.id, 'approved').catch(console.error);
     showToast('Role admin change approved and published!');
+  };
+
+  const handleRejectAdminChange = (id) => {
+    setPendingAdminChanges((prev) => prev.filter((c) => c.id !== id));
+    resolvePendingAdminChangeInDb(id, 'rejected').catch(console.error);
+    showToast('Role admin change rejected.');
   };
 
   const handleDeletePost = (section, id) => {
@@ -142,20 +215,24 @@ export default function App() {
         ...prev,
         [section]: (prev[section] || []).filter((p) => p.id !== id),
       }));
+      deleteSectionPostFromDb(section, id).catch((err) =>
+        showToast(`DB sync warning: ${err.message}`)
+      );
       showToast('Post removed.');
     } else {
-      setPendingAdminChanges((prev) => [
-        {
-          id: `chg-${Date.now()}`,
-          section,
-          action: 'delete',
-          submitted_by_name: currentAdmin?.name || 'Section Admin',
-          submitted_by_role: currentAdmin?.role || 'section_admin',
-          payload: { id, title: `Delete item (${id})` },
-          created_at: new Date().toISOString(),
-        },
-        ...prev,
-      ]);
+      const changeObj = {
+        id: `chg-${Date.now()}`,
+        section,
+        action: 'delete',
+        submitted_by_name: currentAdmin?.name || 'Section Admin',
+        submitted_by_role: currentAdmin?.role || 'section_admin',
+        payload: { id, title: `Delete item (${id})` },
+        created_at: new Date().toISOString(),
+      };
+      setPendingAdminChanges((prev) => [changeObj, ...prev]);
+      insertPendingAdminChangeToDb(changeObj).catch((err) =>
+        showToast(`DB sync warning: ${err.message}`)
+      );
       showToast('Delete request sent to Super Admin for approval.');
     }
   };
@@ -173,10 +250,13 @@ export default function App() {
   };
 
   const handleSubmitWishRequest = async (req) => {
-    setWishRequests((prev) => [
-      { ...req, id: `wishreq-${Date.now()}`, created_at: new Date().toISOString() },
-      ...prev,
-    ]);
+    const wishObj = {
+      ...req,
+      id: `wishreq-${Date.now()}`,
+      created_at: new Date().toISOString(),
+    };
+    setWishRequests((prev) => [wishObj, ...prev]);
+    await insertWishRequestToDb(wishObj);
   };
 
   const handleApproveWishRequest = (req) => {
@@ -193,16 +273,47 @@ export default function App() {
       expires_at: computeExpiryDate('1_week'),
       created_at: new Date().toISOString(),
     };
-    setPosts((prev) => ({ ...prev, wishes: [newWish, ...prev.wishes] }));
+    applyPostDirectly('wishes', newWish);
     setWishRequests((prev) => prev.filter((r) => r.id !== req.id));
+    resolveWishRequestInDb(req.id, 'approved').catch(console.error);
     showToast('Payment verified & Wish published!');
   };
 
+  const handleRejectWishRequest = (id) => {
+    setWishRequests((prev) => prev.filter((r) => r.id !== id));
+    resolveWishRequestInDb(id, 'rejected').catch(console.error);
+    showToast('Wish request rejected.');
+  };
+
   const handleAddComment = (newCmt) => {
-    setComments((prev) => [
-      { ...newCmt, id: `cmt-${Date.now()}`, status: 'pending', created_at: new Date().toISOString() },
-      ...prev,
-    ]);
+    const cmtObj = {
+      ...newCmt,
+      id: `cmt-${Date.now()}`,
+      status: 'pending',
+      created_at: new Date().toISOString(),
+    };
+    setComments((prev) => [cmtObj, ...prev]);
+    insertCommentToDb(cmtObj).catch(console.error);
+  };
+
+  const handleApproveComment = (id) => {
+    setComments((prev) =>
+      prev.map((c) => (c.id === id ? { ...c, status: 'approved' } : c))
+    );
+    updateCommentStatusInDb(id, 'approved').catch(console.error);
+    showToast('Comment approved for public view.');
+  };
+
+  const handleRejectComment = (id) => {
+    setComments((prev) => prev.filter((c) => c.id !== id));
+    updateCommentStatusInDb(id, 'rejected').catch(console.error);
+    showToast('Comment rejected.');
+  };
+
+  const handleAddCity = (city) => {
+    setCities((prev) => [...prev, city]);
+    insertCityToDb(city).catch((err) => showToast(`DB sync warning: ${err.message}`));
+    showToast(`Added ${city.name}`);
   };
 
   return (
@@ -253,22 +364,12 @@ export default function App() {
             onDeletePost={handleDeletePost}
             onToggleArchive={handleToggleArchive}
             onApproveAdminChange={handleApproveAdminChange}
-            onRejectAdminChange={(id) =>
-              setPendingAdminChanges((prev) => prev.filter((c) => c.id !== id))
-            }
+            onRejectAdminChange={handleRejectAdminChange}
             onApproveWishRequest={handleApproveWishRequest}
-            onRejectWishRequest={(id) =>
-              setWishRequests((prev) => prev.filter((r) => r.id !== id))
-            }
-            onApproveComment={(id) =>
-              setComments((prev) =>
-                prev.map((c) => (c.id === id ? { ...c, status: 'approved' } : c))
-              )
-            }
-            onRejectComment={(id) =>
-              setComments((prev) => prev.filter((c) => c.id !== id))
-            }
-            onAddCity={(city) => setCities((prev) => [...prev, city])}
+            onRejectWishRequest={handleRejectWishRequest}
+            onApproveComment={handleApproveComment}
+            onRejectComment={handleRejectComment}
+            onAddCity={handleAddCity}
             onSaveAdmin={(adm) => setAdmins((prev) => [...prev, adm])}
             onOpenLightbox={(photos, index) => {
               setLightboxPhotos(photos);
@@ -314,3 +415,6 @@ export default function App() {
     </div>
   );
 }
+```[cite: 6]
+
+Commit that to `src/App.jsx` on `main`, wait for the **Actions** workflow to turn green, and then test adding or editing a post on your live site (`[https://vishnuvardhan-cpu.github.io/manacity-portal/](https://vishnuvardhan-cpu.github.io/manacity-portal/)`)[cite: 6]. If a toast says `DB sync warning:` or you see anything in **DevTools (`F12`) -> Network / Console**, paste it here and we'll resolve it immediately[cite: 6].
