@@ -74,10 +74,12 @@ export default function AdminDashboard({
   const [newAdminForm, setNewAdminForm] = useState({
     name: '',
     email: '',
+    password: '',
     role: 'section_admin',
     assigned_cities: ['all'],
     assigned_sections: ['wishes'],
   });
+  const [creatingAdmin, setCreatingAdmin] = useState(false);
 
   if (!currentAdmin) {
     const handleAuthSubmit = async (e) => {
@@ -234,7 +236,6 @@ export default function AdminDashboard({
 
   const pendingComments = comments.filter((c) => c.status === 'pending');
 
-  // Ensure only a single Super Admin is displayed in the admins table
   const visibleAdmins = (() => {
     let superAdminSeen = false;
     return (admins || []).filter((a) => {
@@ -754,10 +755,10 @@ export default function AdminDashboard({
       {/* TAB 6: ADMINS (SUPER ADMIN ONLY - ONE SUPER ADMIN + SECTION ADMINS) */}
       {adminTab === 'admins' && isSuperAdmin && (
         <div className="form-card">
-          <h3 style={{ marginBottom: '0.4rem' }}>Assign Section Admin</h3>
+          <h3 style={{ marginBottom: '0.4rem' }}>Create & Assign Section Admin</h3>
           <p style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', marginBottom: '1rem' }}>
-            Only one Super Admin exists. All accounts added here are Section Admins with access to
-            their assigned section only (requires a matching Supabase Auth user to sign in).
+            Enter Name, Email, Password (min 6 characters), and Section to create a Section Admin
+            login directly from the website. Only one Super Admin exists.
           </p>
           <div className="form-grid">
             <input
@@ -767,10 +768,18 @@ export default function AdminDashboard({
               onChange={(e) => setNewAdminForm({ ...newAdminForm, name: e.target.value })}
             />
             <input
+              type="email"
               className="form-input"
               placeholder="Section Admin Email"
               value={newAdminForm.email}
               onChange={(e) => setNewAdminForm({ ...newAdminForm, email: e.target.value })}
+            />
+            <input
+              type="password"
+              className="form-input"
+              placeholder="Set Password (min 6 chars)"
+              value={newAdminForm.password}
+              onChange={(e) => setNewAdminForm({ ...newAdminForm, password: e.target.value })}
             />
             <select
               className="form-select"
@@ -786,26 +795,34 @@ export default function AdminDashboard({
               ))}
             </select>
             <button
+              type="button"
               className="btn btn-primary"
-              onClick={() => {
+              disabled={creatingAdmin}
+              onClick={async () => {
                 if (!newAdminForm.name.trim() || !newAdminForm.email.trim()) return;
-                onSaveAdmin({
-                  ...newAdminForm,
-                  id: `sec-adm-${Date.now()}`,
-                  role: 'section_admin',
-                  assigned_cities: ['all'],
-                  active: true,
-                });
-                setNewAdminForm({
-                  name: '',
-                  email: '',
-                  role: 'section_admin',
-                  assigned_cities: ['all'],
-                  assigned_sections: ['wishes'],
-                });
+                try {
+                  setCreatingAdmin(true);
+                  await onSaveAdmin({
+                    ...newAdminForm,
+                    id: `sec-adm-${Date.now()}`,
+                    role: 'section_admin',
+                    assigned_cities: ['all'],
+                    active: true,
+                  });
+                  setNewAdminForm({
+                    name: '',
+                    email: '',
+                    password: '',
+                    role: 'section_admin',
+                    assigned_cities: ['all'],
+                    assigned_sections: ['wishes'],
+                  });
+                } finally {
+                  setCreatingAdmin(false);
+                }
               }}
             >
-              Save Section Admin
+              {creatingAdmin ? 'Creating...' : 'Create Section Admin'}
             </button>
           </div>
 
