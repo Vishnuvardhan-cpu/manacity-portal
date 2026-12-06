@@ -818,5 +818,12 @@ export default function App() {
         onNavigate={setLightboxIndex}
       />
     </div>
+    <div
+  style={{
+    minHeight: '100vh',
+    backgroundColor: '#f8fafc',
+    color: '#0f172a',
+  }}
+>
   );
 }
