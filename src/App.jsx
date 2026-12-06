@@ -1,3 +1,5 @@
+background: '#ffffff',
+color: '#0f172a',
 import React, { useState, useEffect, useMemo } from 'react';
 import Navbar from './components/Navbar';
 import PublicSections from './pages/PublicSections';
