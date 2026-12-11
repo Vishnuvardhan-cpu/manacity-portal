@@ -66,4 +66,703 @@ const COPY = {
     postComment: 'Submit Comment',
   },
   te: {
-    badge: 'అధిక
+    badge: 'అధికారిక కమ్యూనిటీ హబ్',
+    taglineFallback: 'చౌడేపల్లె కథల నిలయం',
+    subtitle:
+      'చౌడేపల్లె తాజా వార్తలు, రోజువారీ కూరగాయల ధరలు, సినిమా సమయాలు, స్థానిక వ్యాపారాలు, ఆఫర్లు మరియు శుభాకాంక్షలను చూడండి.',
+    sendWish: 'శుభాకాంక్షలు పంపండి (WhatsApp & Scanner)',
+    vegPrices: 'నేటి కూరగాయల ధరలు',
+    leadersHeading: 'రాజకీయ నాయకులు & నియోజకవర్గం',
+    leadersSub:
+      'చౌడేపల్లె మండలం మరియు పుంగనూరు అసెంబ్లీ నియోజకవర్గానికి చెందిన ప్రధాన రాజకీయ నాయకులు మరియు ప్రజాప్రతినిధులు.',
+    viewAllLeaders: 'నాయకులందరూ',
+    recentWishes: 'శుభాకాంక్షలు',
+    latestNews: 'స్థానిక వార్తలు',
+    sendWishModalTitle: 'శుభాకాంక్షలు పంపండి (WhatsApp & Scanner)',
+    categoryLabel: 'సందర్భం / విభాగం',
+    titleLabel: 'శుభాకాంక్ష శీర్షిక / పేరు',
+    descLabel: 'సందేశం',
+    senderLabel: 'మీ పేరు',
+    contactLabel: 'ఫోన్ / WhatsApp',
+    scannerLabel: 'పేమెంట్ స్కానర్ స్క్రీన్‌షాట్ అప్‌లోడ్ చేయండి',
+    submitWish: 'రిక్వెస్ట్ పంపండి',
+    whatsappShare: 'WhatsApp లో పంపండి',
+    close: 'మూసివేయండి',
+    commentsHeading: 'కమ్యూనిటీ కామెంట్స్',
+    commentPlaceholder: 'అడ్మిన్ ఆమోదం కోసం కామెంట్ రాయండి...',
+    postComment: 'కామెంట్ పంపండి',
+  },
+};
+
+function TrendBadge({ trend }) {
+  if (trend === 'up') {
+    return (
+      <span className="badge badge-red">
+        <TrendingUp size={13} /> Up
+      </span>
+    );
+  }
+  if (trend === 'down') {
+    return (
+      <span className="badge badge-emerald">
+        <TrendingDown size={13} /> Down
+      </span>
+    );
+  }
+  return (
+    <span className="badge badge-amber">
+      <Minus size={13} /> Steady
+    </span>
+  );
+}
+
+export default function PublicSections({
+  activeTab,
+  onNavigate,
+  city,
+  sections = [],
+  posts = {},
+  comments = [],
+  lang = 'en',
+  heroPhoto,
+  aboutChowdepalle,
+  getCityDisplayName,
+  getStateDisplayName,
+  getSectionDisplayName,
+  onAddComment,
+  onSubmitWishRequest,
+  onOpenLightbox,
+}) {
+  const t = COPY[lang] || COPY.en;
+  const about = aboutChowdepalle || DEFAULT_ABOUT[lang] || DEFAULT_ABOUT.en;
+  const bannerUrl = heroPhoto || DEFAULT_HERO_PHOTO;
+
+  const cityName = getCityDisplayName ? getCityDisplayName(city) : city?.name || 'Chowdepalle';
+  const stateName = getStateDisplayName
+    ? getStateDisplayName(city?.state)
+    : city?.state || 'Andhra Pradesh';
+
+  const sectionTitle = (secId, fallbackLabel) => {
+    const found = sections.find((s) => s.id === secId);
+    if (getSectionDisplayName) {
+      return getSectionDisplayName(found || { id: secId, label: fallbackLabel });
+    }
+    return found?.label || fallbackLabel;
+  };
+
+  const [wishModalOpen, setWishModalOpen] = useState(false);
+  const [wishForm, setWishForm] = useState({
+    category: 'Birthday',
+    title: '',
+    description: '',
+    sender_name: '',
+    contact: '',
+    payment_screenshot: '',
+  });
+  const [wishSubmitted, setWishSubmitted] = useState(false);
+
+  const [commentForm, setCommentForm] = useState({
+    author_name: '',
+    message: '',
+  });
+  const [commentSubmitted, setCommentSubmitted] = useState(false);
+
+  const leaders = posts.leaders || [];
+  const wishes = posts.wishes || [];
+  const news = posts.news || [];
+  const marketRates = posts.market_rates || [];
+  const cinema = posts.cinema || [];
+  const businesses = posts.businesses || [];
+  const promotions = posts.promotions || [];
+  const notices = posts.notices || [];
+
+  const approvedComments = (comments || []).filter(
+    (c) => c.status === 'approved' && (!c.section || c.section === activeTab)
+  );
+
+  const handleScannerFileChange = (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      setWishForm((prev) => ({ ...prev, payment_screenshot: String(reader.result || '') }));
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleWishSubmit = async (e) => {
+    e.preventDefault();
+    await onSubmitWishRequest?.({
+      ...wishForm,
+      city_id: city?.id || 'chowdepalle',
+      status: 'pending_payment_verification',
+    });
+    setWishSubmitted(true);
+    setTimeout(() => {
+      setWishSubmitted(false);
+      setWishModalOpen(false);
+      setWishForm({
+        category: 'Birthday',
+        title: '',
+        description: '',
+        sender_name: '',
+        contact: '',
+        payment_screenshot: '',
+      });
+    }, 1500);
+  };
+
+  const handleCommentSubmit = (e) => {
+    e.preventDefault();
+    if (!commentForm.author_name.trim() || !commentForm.message.trim()) return;
+    onAddComment?.({
+      section: activeTab,
+      city_id: city?.id || 'chowdepalle',
+      author_name: commentForm.author_name.trim(),
+      message: commentForm.message.trim(),
+    });
+    setCommentForm({ author_name: '', message: '' });
+    setCommentSubmitted(true);
+    setTimeout(() => setCommentSubmitted(false), 3000);
+  };
+
+  const openWhatsAppWish = () => {
+    const text = encodeURIComponent(
+      `Hello ManaCity (${cityName}), I want to submit a wish in ${cityName}: ${wishForm.title || ''} - ${wishForm.description || ''}`
+    );
+    window.open(`https://wa.me/?text=${text}`, '_blank', 'noopener,noreferrer');
+  };
+
+  const renderLeaderCards = (items) => (
+    <div className="grid-2">
+      {items.map((leader, idx) => {
+        const photos = leader.photos?.length ? leader.photos : leader.photo ? [leader.photo] : [];
+        return (
+          <div key={leader.id || idx} className="card">
+            {photos[0] && (
+              <img
+                src={photos[0]}
+                alt={leader.name || leader.title}
+                style={{
+                  width: '100%',
+                  height: '190px',
+                  objectFit: 'cover',
+                  borderRadius: '10px',
+                  cursor: 'pointer',
+                }}
+                onClick={() => onOpenLightbox?.(photos, 0)}
+              />
+            )}
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+              <span className="badge badge-orange">{leader.party || 'Leader'}</span>
+              {leader.role && (
+                <span style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', fontWeight: 600 }}>
+                  {leader.role}
+                </span>
+              )}
+            </div>
+            <h3>{leader.title || leader.name}</h3>
+            <p style={{ fontSize: '0.9rem', color: 'var(--text-secondary)' }}>
+              {leader.description || leader.bio || ''}
+            </p>
+          </div>
+        );
+      })}
+    </div>
+  );
+
+  return (
+    <section>
+      {/* HOME PAGE WITH CHOWDEPALLE HERO PHOTO & ABOUT WRITE-UP */}
+      {activeTab === 'home' && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '1.75rem' }}>
+          <div
+            style={{
+              position: 'relative',
+              borderRadius: '18px',
+              overflow: 'hidden',
+              border: '1px solid var(--border-color)',
+              minHeight: '320px',
+              display: 'flex',
+              alignItems: 'flex-end',
+              backgroundColor: '#0f172a',
+            }}
+          >
+            <img
+              src={bannerUrl}
+              alt={`${cityName}, ${stateName}`}
+              style={{
+                position: 'absolute',
+                inset: 0,
+                width: '100%',
+                height: '100%',
+                objectFit: 'cover',
+                opacity: 0.45,
+                cursor: 'pointer',
+              }}
+              onClick={() => onOpenLightbox?.([bannerUrl], 0)}
+            />
+            <div
+              style={{
+                position: 'relative',
+                zIndex: 2,
+                width: '100%',
+                padding: '2rem',
+                background:
+                  'linear-gradient(180deg, rgba(15,23,42,0.25) 0%, rgba(15,23,42,0.88) 100%)',
+                color: '#ffffff',
+              }}
+            >
+              <span
+                className="badge badge-orange"
+                style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', marginBottom: '0.65rem' }}
+              >
+                <Sparkles size={14} /> {t.badge}
+              </span>
+
+              <h1 style={{ fontSize: 'clamp(1.65rem, 3.5vw, 2.4rem)', fontWeight: 900, lineHeight: 1.15 }}>
+                {cityName.toUpperCase()}, {stateName.toUpperCase()}
+              </h1>
+
+              <p style={{ fontSize: '1.05rem', fontStyle: 'italic', color: '#fed7aa', margin: '0.4rem 0 0.65rem' }}>
+                "{city?.tagline || t.taglineFallback}"
+              </p>
+
+              <p style={{ maxWidth: '720px', fontSize: '0.94rem', color: '#e2e8f0', marginBottom: '1.25rem' }}>
+                {t.subtitle}
+              </p>
+
+              <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
+                <button className="btn btn-primary" onClick={() => setWishModalOpen(true)}>
+                  <Heart size={16} /> {t.sendWish}
+                </button>
+                <button className="btn btn-secondary" onClick={() => onNavigate?.('market_rates')}>
+                  <ShoppingBasket size={16} /> {t.vegPrices}
+                </button>
+                <button className="btn btn-secondary" onClick={() => onNavigate?.('leaders')}>
+                  <Users size={16} /> {sectionTitle('leaders', 'Political Leaders')}
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* ABOUT CHOWDEPALLE */}
+          <div className="card" style={{ gap: '0.65rem' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+              <MapPin size={19} color="#ea580c" />
+              <h3>{about.heading}</h3>
+            </div>
+            <p style={{ fontSize: '0.95rem', color: 'var(--text-secondary)', lineHeight: 1.65 }}>
+              {about.summary}
+            </p>
+          </div>
+
+          {/* POLITICAL LEADERS PREVIEW ON HOME */}
+          <div>
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                gap: '0.75rem',
+                flexWrap: 'wrap',
+                marginBottom: '0.85rem',
+              }}
+            >
+              <div>
+                <h3>{t.leadersHeading}</h3>
+                <p style={{ fontSize: '0.86rem', color: 'var(--text-secondary)' }}>{t.leadersSub}</p>
+              </div>
+              <button className="btn btn-secondary btn-sm" onClick={() => onNavigate?.('leaders')}>
+                <Users size={15} /> {t.viewAllLeaders}
+              </button>
+            </div>
+            {renderLeaderCards(leaders)}
+          </div>
+
+          {/* LATEST NEWS & WISHES SNAPSHOT */}
+          <div className="grid-2">
+            <div className="card">
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+                <Newspaper size={18} color="#ea580c" />
+                <h3>{t.latestNews}</h3>
+              </div>
+              {news.length === 0 ? (
+                <p style={{ fontSize: '0.88rem', color: 'var(--text-secondary)' }}>
+                  {lang === 'te'
+                    ? 'ఈ విభాగంలో కొత్త వార్తలు త్వరలో చేర్చబడతాయి.'
+                    : 'New local updates will appear here as published.'}
+                </p>
+              ) : (
+                news.slice(0, 3).map((item) => (
+                  <div key={item.id} style={{ borderTop: '1px solid var(--border-color)', paddingTop: '0.6rem' }}>
+                    <strong>{item.title}</strong>
+                    <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>{item.description}</p>
+                  </div>
+                ))
+              )}
+            </div>
+
+            <div className="card">
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+                <Heart size={18} color="#db2777" />
+                <h3>{t.recentWishes}</h3>
+              </div>
+              {wishes.length === 0 ? (
+                <p style={{ fontSize: '0.88rem', color: 'var(--text-secondary)' }}>
+                  {lang === 'te'
+                    ? 'శుభాకాంక్షలు పంపడానికి పై బటన్‌ను క్లిక్ చేయండి.'
+                    : 'Use "Send Wish" above to post community greetings.'}
+                </p>
+              ) : (
+                wishes.slice(0, 3).map((item) => (
+                  <div key={item.id} style={{ borderTop: '1px solid var(--border-color)', paddingTop: '0.6rem' }}>
+                    <strong>{item.title}</strong>
+                    <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>{item.description}</p>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* POLITICAL LEADERS SECTION */}
+      {activeTab === 'leaders' && (
+        <div>
+          <div style={{ marginBottom: '1.1rem' }}>
+            <h2>{sectionTitle('leaders', 'Political Leaders')}</h2>
+            <p style={{ fontSize: '0.9rem', color: 'var(--text-secondary)' }}>{t.leadersSub}</p>
+          </div>
+          {renderLeaderCards(leaders)}
+        </div>
+      )}
+
+      {/* WISHES SECTION */}
+      {activeTab === 'wishes' && (
+        <div>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem', marginBottom: '1rem' }}>
+            <h2>{sectionTitle('wishes', 'Wishes & Greetings')}</h2>
+            <button className="btn btn-primary btn-sm" onClick={() => setWishModalOpen(true)}>
+              <Heart size={15} /> {t.sendWish}
+            </button>
+          </div>
+          <div className="grid-2">
+            {wishes.map((item) => (
+              <div key={item.id} className="card">
+                <span className="badge badge-pink">{item.category || 'Greeting'}</span>
+                <h3>{item.title}</h3>
+                <p style={{ fontSize: '0.9rem', color: 'var(--text-secondary)' }}>{item.description}</p>
+                {item.sender_name && (
+                  <p style={{ fontSize: '0.82rem', fontWeight: 700 }}>— {item.sender_name}</p>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* LOCAL NEWS SECTION */}
+      {activeTab === 'news' && (
+        <div>
+          <h2 style={{ marginBottom: '1rem' }}>{sectionTitle('news', 'Local News')}</h2>
+          <div className="grid-2">
+            {news.map((item) => (
+              <div key={item.id} className="card">
+                {item.photo && (
+                  <img
+                    src={item.photo}
+                    alt={item.title}
+                    style={{ width: '100%', height: '180px', objectFit: 'cover', borderRadius: '10px' }}
+                  />
+                )}
+                <h3>{item.title}</h3>
+                <p style={{ fontSize: '0.9rem', color: 'var(--text-secondary)' }}>{item.description}</p>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* VEGETABLE RATES SECTION */}
+      {activeTab === 'market_rates' && (
+        <div>
+          <h2 style={{ marginBottom: '1rem' }}>{sectionTitle('market_rates', 'Vegetable Rates')}</h2>
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Vegetable</th>
+                  <th>Today Price</th>
+                  <th>Trend</th>
+                </tr>
+              </thead>
+              <tbody>
+                {marketRates.map((row) => (
+                  <tr key={row.id}>
+                    <td style={{ fontWeight: 700 }}>{row.vegetable_name || row.title}</td>
+                    <td>₹{row.today_price || row.price || '-'} / {row.unit || 'kg'}</td>
+                    <td><TrendBadge trend={row.trend} /></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* CINEMA SECTION */}
+      {activeTab === 'cinema' && (
+        <div>
+          <h2 style={{ marginBottom: '1rem' }}>{sectionTitle('cinema', 'Cinema')}</h2>
+          <div className="grid-2">
+            {cinema.map((movie) => (
+              <div key={movie.id} className="card">
+                <h3>{movie.movie_name || movie.title}</h3>
+                <p style={{ fontSize: '0.88rem', color: 'var(--text-secondary)' }}>{movie.description}</p>
+                {movie.timings && (
+                  <p style={{ fontSize: '0.84rem', fontWeight: 700 }}>{movie.timings}</p>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* BUSINESSES SECTION */}
+      {activeTab === 'businesses' && (
+        <div>
+          <h2 style={{ marginBottom: '1rem' }}>{sectionTitle('businesses', 'Businesses')}</h2>
+          <div className="grid-2">
+            {businesses.map((biz) => (
+              <div key={biz.id} className="card">
+                <h3>{biz.name || biz.title}</h3>
+                <p style={{ fontSize: '0.88rem', color: 'var(--text-secondary)' }}>{biz.description}</p>
+                {biz.phone && (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.85rem' }}>
+                    <Phone size={14} /> {biz.phone}
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* PROMOTIONS SECTION */}
+      {activeTab === 'promotions' && (
+        <div>
+          <h2 style={{ marginBottom: '1rem' }}>{sectionTitle('promotions', 'Promotions')}</h2>
+          <div className="grid-2">
+            {promotions.map((promo) => (
+              <div key={promo.id} className="card">
+                <h3>{promo.title}</h3>
+                <p style={{ fontSize: '0.88rem', color: 'var(--text-secondary)' }}>{promo.description}</p>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* NOTICES SECTION */}
+      {activeTab === 'notices' && (
+        <div>
+          <h2 style={{ marginBottom: '1rem' }}>{sectionTitle('notices', 'Notices & Events')}</h2>
+          <div className="grid-2">
+            {notices.map((notice) => (
+              <div key={notice.id} className="card">
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                  <Calendar size={15} color="#ea580c" />
+                  <h3>{notice.title}</h3>
+                </div>
+                <p style={{ fontSize: '0.88rem', color: 'var(--text-secondary)' }}>{notice.description}</p>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* DYNAMIC / CUSTOM ADMIN SECTIONS */}
+      {![
+        'home',
+        'leaders',
+        'wishes',
+        'news',
+        'market_rates',
+        'cinema',
+        'businesses',
+        'promotions',
+        'notices',
+      ].includes(activeTab) && (
+        <div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '1rem' }}>
+            <Layers size={20} color="#ea580c" />
+            <h2>{sectionTitle(activeTab, activeTab)}</h2>
+          </div>
+          <div className="grid-2">
+            {(posts[activeTab] || []).map((item) => (
+              <div key={item.id} className="card">
+                <h3>{item.title || item.name}</h3>
+                <p style={{ fontSize: '0.88rem', color: 'var(--text-secondary)' }}>{item.description}</p>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* COMMENTS BLOCK ON SECTION TABS */}
+      {activeTab !== 'home' && (
+        <div className="form-card" style={{ marginTop: '2rem' }}>
+          <h3 style={{ marginBottom: '0.75rem' }}>{t.commentsHeading}</h3>
+
+          {commentSubmitted && (
+            <div className="alert alert-success" style={{ marginBottom: '0.75rem' }}>
+              {lang === 'te'
+                ? 'మీ కామెంట్ అడ్మిన్ ఆమోదం కోసం పంపబడింది.'
+                : 'Comment sent for admin approval.'}
+            </div>
+          )}
+
+          <form onSubmit={handleCommentSubmit} style={{ marginBottom: '1rem' }}>
+            <div className="form-grid" style={{ marginBottom: '0.6rem' }}>
+              <input
+                className="form-input"
+                placeholder={t.senderLabel}
+                value={commentForm.author_name}
+                onChange={(e) => setCommentForm({ ...commentForm, author_name: e.target.value })}
+                required
+              />
+              <input
+                className="form-input"
+                placeholder={t.commentPlaceholder}
+                value={commentForm.message}
+                onChange={(e) => setCommentForm({ ...commentForm, message: e.target.value })}
+                required
+              />
+            </div>
+            <button type="submit" className="btn btn-secondary btn-sm">
+              <Send size={14} /> {t.postComment}
+            </button>
+          </form>
+
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.6rem' }}>
+            {approvedComments.map((cmt) => (
+              <div
+                key={cmt.id}
+                style={{
+                  padding: '0.65rem 0.85rem',
+                  borderRadius: '10px',
+                  border: '1px solid var(--border-color)',
+                }}
+              >
+                <strong style={{ fontSize: '0.84rem' }}>{cmt.author_name}</strong>
+                <p style={{ fontSize: '0.88rem', color: 'var(--text-secondary)', marginTop: '0.2rem' }}>
+                  {cmt.message}
+                </p>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* SEND WISH MODAL (WHATSAPP & SCANNER) */}
+      {wishModalOpen && (
+        <div className="modal-backdrop" onClick={() => setWishModalOpen(false)}>
+          <div className="modal-box" onClick={(e) => e.stopPropagation()}>
+            <h3 style={{ marginBottom: '0.9rem' }}>{t.sendWishModalTitle}</h3>
+
+            {wishSubmitted ? (
+              <div className="alert alert-success">
+                {lang === 'te'
+                  ? 'మీ శుభాకాంక్ష రిక్వెస్ట్ పంపబడింది!'
+                  : 'Wish request submitted for verification!'}
+              </div>
+            ) : (
+              <form onSubmit={handleWishSubmit}>
+                <div className="form-group">
+                  <label className="form-label">{t.categoryLabel}</label>
+                  <select
+                    className="form-select"
+                    value={wishForm.category}
+                    onChange={(e) => setWishForm({ ...wishForm, category: e.target.value })}
+                  >
+                    <option value="Birthday">Birthday</option>
+                    <option value="Wedding">Wedding</option>
+                    <option value="Festival">Festival</option>
+                    <option value="Congratulation">Congratulation</option>
+                  </select>
+                </div>
+
+                <div className="form-group">
+                  <label className="form-label">{t.titleLabel}</label>
+                  <input
+                    className="form-input"
+                    value={wishForm.title}
+                    onChange={(e) => setWishForm({ ...wishForm, title: e.target.value })}
+                    required
+                  />
+                </div>
+
+                <div className="form-group">
+                  <label className="form-label">{t.descLabel}</label>
+                  <textarea
+                    className="form-textarea"
+                    value={wishForm.description}
+                    onChange={(e) => setWishForm({ ...wishForm, description: e.target.value })}
+                    required
+                  />
+                </div>
+
+                <div className="form-grid" style={{ marginBottom: '0.85rem' }}>
+                  <div className="form-group">
+                    <label className="form-label">{t.senderLabel}</label>
+                    <input
+                      className="form-input"
+                      value={wishForm.sender_name}
+                      onChange={(e) => setWishForm({ ...wishForm, sender_name: e.target.value })}
+                      required
+                    />
+                  </div>
+                  <div className="form-group">
+                    <label className="form-label">{t.contactLabel}</label>
+                    <input
+                      className="form-input"
+                      value={wishForm.contact}
+                      onChange={(e) => setWishForm({ ...wishForm, contact: e.target.value })}
+                    />
+                  </div>
+                </div>
+
+                <div className="form-group">
+                  <label className="form-label" style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                    <QrCode size={15} /> {t.scannerLabel}
+                  </label>
+                  <input type="file" accept="image/*" onChange={handleScannerFileChange} />
+                </div>
+
+                <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.5rem' }}>
+                  <button type="button" className="btn btn-secondary btn-sm" onClick={openWhatsAppWish}>
+                    <MessageCircle size={15} /> {t.whatsappShare}
+                  </button>
+
+                  <div style={{ display: 'flex', gap: '0.5rem' }}>
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={() => setWishModalOpen(false)}
+                    >
+                      {t.close}
+                    </button>
+                    <button type="submit" className="btn btn-primary btn-sm">
+                      {t.submitWish}
+                    </button>
+                  </div>
+                </div>
+              </form>
+            )}
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
