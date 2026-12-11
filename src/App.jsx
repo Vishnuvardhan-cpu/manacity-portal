@@ -55,37 +55,6 @@ const DEFAULT_SECTIONS = [
   { id: 'notices', label: 'Notices & Events', label_te: 'నోటీసులు & ఈవెంట్స్', active: true, sort_order: 9 },
 ];
 
-const DEFAULT_LEADER_POSTS = [
-  {
-    id: 'leader-peddireddi',
-    city_id: 'chowdepalle',
-    name: 'Peddireddi Ramachandra Reddy',
-    title: 'Peddireddi Ramachandra Reddy (YSRCP)',
-    role: 'MLA • Punganur Assembly Constituency',
-    party: 'YSRCP',
-    description:
-      'Represents Punganur Assembly constituency (which includes Chowdepalle mandal) in the Andhra Pradesh Legislative Assembly.',
-    photo:
-      'https://images.unsplash.com/photo-1529156069898-49953e39b3ac?auto=format&fit=crop&w=800&q=80',
-    status: 'published',
-    created_at: '2026-01-01T00:00:00.000Z',
-  },
-  {
-    id: 'leader-challa',
-    city_id: 'chowdepalle',
-    name: 'Challa Ramachandra Reddy',
-    title: 'Challa Ramachandra Reddy (TDP)',
-    role: 'Constituency Leader • Punganur Assembly',
-    party: 'TDP',
-    description:
-      'Active political figure and TDP contestant in Punganur Assembly constituency across Chowdepalle and neighboring mandals.',
-    photo:
-      'https://images.unsplash.com/photo-1517245386807-bb43f82c33c4?auto=format&fit=crop&w=800&q=80',
-    status: 'published',
-    created_at: '2026-01-01T00:00:00.000Z',
-  },
-];
-
 const TELUGU_CITY_NAMES = {
   palamaner: 'పలమనేరు',
   chowdepalle: 'చౌడేపల్లె',
@@ -170,9 +139,10 @@ async function extractFunctionError(fnError, fnData) {
 
   if (fnError?.context) {
     try {
-      const cloned = typeof fnError.context.clone === 'function'
-        ? fnError.context.clone()
-        : fnError.context;
+      const cloned =
+        typeof fnError.context.clone === 'function'
+          ? fnError.context.clone()
+          : fnError.context;
       const body = await cloned.json();
       if (body?.error) {
         return body.details ? `${body.error} (${body.details})` : body.error;
@@ -200,10 +170,7 @@ export default function App() {
   const [sections, setSections] = useState(DEFAULT_SECTIONS);
   const [lang, setLang] = useState('en');
 
-  const [posts, setPosts] = useState(() => ({
-    ...INITIAL_POSTS,
-    leaders: INITIAL_POSTS.leaders?.length ? INITIAL_POSTS.leaders : DEFAULT_LEADER_POSTS,
-  }));
+  const [posts, setPosts] = useState(() => ({ ...INITIAL_POSTS }));
   const [pendingAdminChanges, setPendingAdminChanges] = useState(INITIAL_PENDING_ADMIN_CHANGES);
   const [wishRequests, setWishRequests] = useState(INITIAL_WISH_REQUESTS);
   const [comments, setComments] = useState(INITIAL_COMMENTS);
@@ -233,16 +200,10 @@ export default function App() {
       .then((remote) => {
         if (!active || !remote) return;
         setCities(remote.cities);
-        setPosts({
-          ...remote.posts,
-          leaders:
-            remote.posts?.leaders && remote.posts.leaders.length > 0
-              ? remote.posts.leaders
-              : DEFAULT_LEADER_POSTS,
-        });
-        setPendingAdminChanges(remote.pendingAdminChanges);
-        setWishRequests(remote.wishRequests);
-        setComments(remote.comments);
+        setPosts(remote.posts || {});
+        setPendingAdminChanges(remote.pendingAdminChanges || []);
+        setWishRequests(remote.wishRequests || []);
+        setComments(remote.comments || []);
         if (Array.isArray(remote.profiles) && remote.profiles.length > 0) {
           setAdmins(
             remote.profiles
@@ -384,30 +345,30 @@ export default function App() {
     [cities, selectedCityId]
   );
 
+  // Strict per-city filtering: only items explicitly matching the selected city
   const publicCityPosts = useMemo(() => {
     const now = Date.now();
-    const filterVisible = (arr) =>
+    const activeCityId = currentCity?.id || selectedCityId;
+
+    const filterForCity = (arr) =>
       (arr || []).filter(
         (item) =>
-          (!item.city_id || item.city_id === selectedCityId || item.city_id === 'chowdepalle') &&
+          item.city_id === activeCityId &&
           item.status === 'published' &&
           (!item.expires_at || new Date(item.expires_at).getTime() > now)
       );
 
     const result = {};
     sections.forEach((sec) => {
-      result[sec.id] = filterVisible(posts[sec.id]);
+      result[sec.id] = filterForCity(posts[sec.id]);
     });
     Object.keys(posts).forEach((key) => {
       if (!result[key]) {
-        result[key] = filterVisible(posts[key]);
+        result[key] = filterForCity(posts[key]);
       }
     });
-    if (!result.leaders || result.leaders.length === 0) {
-      result.leaders = DEFAULT_LEADER_POSTS;
-    }
     return result;
-  }, [posts, sections, selectedCityId]);
+  }, [posts, sections, currentCity, selectedCityId]);
 
   const handleLogout = async () => {
     if (isSupabaseConfigured && supabase) {
@@ -434,23 +395,27 @@ export default function App() {
   };
 
   const handleProposeOrSavePost = async (section, item, action = 'update') => {
+    const targetCityId = item?.city_id || currentCity?.id || selectedCityId || 'chowdepalle';
+    const itemWithCity = { ...item, city_id: targetCityId };
+
     if (currentAdmin?.role === 'super_admin') {
-      await applyPostDirectly(section, item);
-      showToast('Published to database by Super Admin.');
+      await applyPostDirectly(section, itemWithCity);
+      showToast(`Published to ${targetCityId} by Super Admin.`);
     } else if (currentAdmin?.role === 'section_admin') {
       const changeObj = {
         id: `chg-${Date.now()}`,
         section,
         action,
+        city_id: targetCityId,
         submitted_by_name: currentAdmin?.name || 'Section Admin',
         submitted_by_role: 'section_admin',
-        payload: item,
+        payload: itemWithCity,
         created_at: new Date().toISOString(),
       };
       setPendingAdminChanges((prev) => [changeObj, ...prev]);
       try {
         await insertPendingAdminChangeToDb(changeObj);
-        showToast('Sent to Super Admin for approval before going live.');
+        showToast(`Sent (${targetCityId}) to Super Admin for approval.`);
       } catch (err) {
         showToast(`DB sync warning: ${err.message}`);
         throw err;
@@ -464,6 +429,8 @@ export default function App() {
     const targetSection = chg.section || 'leaders';
     const rawPayload = chg.payload || {};
     const resolvedId = rawPayload.id || `${targetSection}-${Date.now()}`;
+    const resolvedCityId =
+      chg.city_id || rawPayload.city_id || currentCity?.id || selectedCityId || 'chowdepalle';
 
     try {
       if (chg.action === 'delete') {
@@ -484,11 +451,11 @@ export default function App() {
         const publishedItem = {
           ...rawPayload,
           id: resolvedId,
-          city_id: rawPayload.city_id || selectedCityId || 'chowdepalle',
+          city_id: resolvedCityId,
           name: normalizedTitle || rawPayload.name || '',
           title: normalizedTitle || rawPayload.title || '',
           status: 'published',
-          created_at: rawPayload.created_at || new Date().toISOString(),
+          created_at: rawPayload.created_at || chg.created_at || new Date().toISOString(),
         };
 
         await applyPostDirectly(targetSection, publishedItem);
@@ -496,44 +463,60 @@ export default function App() {
 
       setPendingAdminChanges((prev) => prev.filter((c) => c.id !== chg.id));
       await resolvePendingAdminChangeInDb(chg.id, 'approved');
-      showToast('Approved and updated live!');
+      showToast(`Approved and updated ${resolvedCityId}!`);
     } catch (err) {
-      showToast(`Approval save failed: ${err.message}`);
+      showToast(`Approval error: ${err.message}`);
     }
   };
 
-  const handleRejectAdminChange = (id) => {
+  const handleRejectAdminChange = async (id) => {
     if (currentAdmin?.role !== 'super_admin') return;
     setPendingAdminChanges((prev) => prev.filter((c) => c.id !== id));
-    resolvePendingAdminChangeInDb(id, 'rejected').catch(console.error);
-    showToast('Role admin change rejected.');
+    try {
+      await resolvePendingAdminChangeInDb(id, 'rejected');
+      showToast('Role admin change rejected.');
+    } catch (err) {
+      showToast(`Reject error: ${err.message}`);
+    }
   };
 
-  const handleDeletePost = (section, id) => {
+  const handleDeletePost = async (section, id) => {
     if (currentAdmin?.role === 'super_admin') {
       setPosts((prev) => ({
         ...prev,
         [section]: (prev[section] || []).filter((p) => p.id !== id),
       }));
-      deleteSectionPostFromDb(section, id).catch((err) =>
-        showToast(`DB sync warning: ${err.message}`)
-      );
-      showToast('Post removed.');
+      try {
+        await deleteSectionPostFromDb(section, id);
+        showToast('Post removed.');
+      } catch (err) {
+        showToast(`DB sync warning: ${err.message}`);
+      }
     } else if (currentAdmin?.role === 'section_admin') {
+      const targetPost = (posts[section] || []).find((p) => p.id === id);
+      const targetCityId =
+        targetPost?.city_id || currentCity?.id || selectedCityId || 'chowdepalle';
       const changeObj = {
         id: `chg-${Date.now()}`,
         section,
         action: 'delete',
+        city_id: targetCityId,
         submitted_by_name: currentAdmin?.name || 'Section Admin',
         submitted_by_role: 'section_admin',
-        payload: { id, title: `Delete item (${id})` },
+        payload: {
+          id,
+          city_id: targetCityId,
+          title: targetPost?.title || targetPost?.name || `Delete item (${id})`,
+        },
         created_at: new Date().toISOString(),
       };
       setPendingAdminChanges((prev) => [changeObj, ...prev]);
-      insertPendingAdminChangeToDb(changeObj).catch((err) =>
-        showToast(`DB sync warning: ${err.message}`)
-      );
-      showToast('Delete request sent to Super Admin for approval.');
+      try {
+        await insertPendingAdminChangeToDb(changeObj);
+        showToast('Delete request sent to Super Admin for approval.');
+      } catch (err) {
+        showToast(`DB sync warning: ${err.message}`);
+      }
     }
   };
 
@@ -668,6 +651,7 @@ export default function App() {
   const handleSubmitWishRequest = async (req) => {
     const wishObj = {
       ...req,
+      city_id: req.city_id || currentCity?.id || selectedCityId || 'chowdepalle',
       id: `wishreq-${Date.now()}`,
       created_at: new Date().toISOString(),
     };
@@ -679,7 +663,7 @@ export default function App() {
     if (currentAdmin?.role !== 'super_admin') return;
     const newWish = {
       id: `w-${Date.now()}`,
-      city_id: req.city_id,
+      city_id: req.city_id || currentCity?.id || 'chowdepalle',
       category: req.category,
       title: req.title,
       description: req.description,
@@ -706,6 +690,7 @@ export default function App() {
   const handleAddComment = (newCmt) => {
     const cmtObj = {
       ...newCmt,
+      city_id: newCmt.city_id || currentCity?.id || selectedCityId || 'chowdepalle',
       id: `cmt-${Date.now()}`,
       status: 'pending',
       created_at: new Date().toISOString(),
@@ -746,7 +731,7 @@ export default function App() {
     );
     try {
       await updateCityInDb(cityId, updates);
-      showToast('Updated Chowdepalle / city photo & about details in database.');
+      showToast('Updated city photo & about details in database.');
     } catch (err) {
       showToast(`City DB error: ${err.message}`);
       throw err;
@@ -911,16 +896,31 @@ export default function App() {
     showToast(`Removed Section Admin ${adminToRemove.name || targetEmail}.`);
   };
 
-  const activeHeroPhoto = currentCity?.hero_photo || CHOWDEPALLE_HERO_PHOTO;
+  // Per-city hero photo and about text: no cross-city leakage
+  const isChowdepalle = (currentCity?.id || selectedCityId) === 'chowdepalle';
+  const activeHeroPhoto =
+    currentCity?.hero_photo || (isChowdepalle ? CHOWDEPALLE_HERO_PHOTO : '');
   const activeAbout = {
     heading:
       lang === 'te'
-        ? CHOWDEPALLE_ABOUT.te.heading
-        : CHOWDEPALLE_ABOUT.en.heading,
+        ? currentCity?.about_heading_te ||
+          (isChowdepalle
+            ? CHOWDEPALLE_ABOUT.te.heading
+            : `${getCityDisplayName(currentCity, 'te')} గురించి`)
+        : currentCity?.about_heading_en ||
+          (isChowdepalle
+            ? CHOWDEPALLE_ABOUT.en.heading
+            : `About ${getCityDisplayName(currentCity, 'en')}`),
     summary:
       lang === 'te'
-        ? currentCity?.about_te || CHOWDEPALLE_ABOUT.te.summary
-        : currentCity?.about_en || CHOWDEPALLE_ABOUT.en.summary,
+        ? currentCity?.about_te ||
+          (isChowdepalle
+            ? CHOWDEPALLE_ABOUT.te.summary
+            : `${getCityDisplayName(currentCity, 'te')} స్థానిక సమాచారం మరియు అప్‌డేట్స్.`)
+        : currentCity?.about_en ||
+          (isChowdepalle
+            ? CHOWDEPALLE_ABOUT.en.summary
+            : `Local updates, leaders, news, and community info for ${getCityDisplayName(currentCity, 'en')}.`),
   };
 
   return (
@@ -972,6 +972,7 @@ export default function App() {
             currentAdmin={currentAdmin}
             admins={admins}
             cities={cities}
+            selectedCityId={currentCity?.id || selectedCityId}
             sections={sections}
             posts={posts}
             pendingAdminChanges={pendingAdminChanges}
