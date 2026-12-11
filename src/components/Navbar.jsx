@@ -37,9 +37,12 @@ const ICON_BY_ID = {
 
 const TELUGU_CITIES = {
   palamaner: 'పలమనేరు',
+  chowdepalle: 'చౌడేపల్లె',
   madanapalle: 'మదనపల్లె',
   chittoor: 'చిత్తూరు',
   tirupati: 'తిరుపతి',
+  punganur: 'పుంగనూరు',
+  kuppam: 'కుప్పం',
   hyderabad: 'హైదరాబాద్',
 };
 
@@ -62,7 +65,13 @@ const TELUGU_SECTIONS = {
 function formatCityOption(city, lang) {
   if (!city) return '';
   if (lang === 'te') {
-    const cityTe = city.name_te || TELUGU_CITIES[city.id] || city.name;
+    const keyById = (city.id || '').trim().toLowerCase();
+    const keyByName = (city.name || '').trim().toLowerCase();
+    const cityTe =
+      city.name_te ||
+      TELUGU_CITIES[keyById] ||
+      TELUGU_CITIES[keyByName] ||
+      city.name;
     const stateTe = TELUGU_STATES[city.state] || city.state;
     return stateTe ? `${cityTe}, ${stateTe}` : cityTe;
   }
