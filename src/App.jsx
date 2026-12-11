@@ -27,15 +27,66 @@ import {
 import { supabase, isSupabaseConfigured } from './services/supabaseClient';
 
 const DEFAULT_SECTIONS = [
-  { id: 'home', label: 'Home', active: true, sort_order: 1 },
-  { id: 'wishes', label: 'Wishes & Greetings', active: true, sort_order: 2 },
-  { id: 'news', label: 'Local News', active: true, sort_order: 3 },
-  { id: 'market_rates', label: 'Vegetable Rates', active: true, sort_order: 4 },
-  { id: 'cinema', label: 'Cinema', active: true, sort_order: 5 },
-  { id: 'businesses', label: 'Businesses', active: true, sort_order: 6 },
-  { id: 'promotions', label: 'Promotions', active: true, sort_order: 7 },
-  { id: 'notices', label: 'Notices & Events', active: true, sort_order: 8 },
+  { id: 'home', label: 'Home', label_te: 'హోమ్', active: true, sort_order: 1 },
+  { id: 'wishes', label: 'Wishes & Greetings', label_te: 'శుభాకాంక్షలు', active: true, sort_order: 2 },
+  { id: 'news', label: 'Local News', label_te: 'స్థానిక వార్తలు', active: true, sort_order: 3 },
+  { id: 'market_rates', label: 'Vegetable Rates', label_te: 'కూరగాయల ధరలు', active: true, sort_order: 4 },
+  { id: 'cinema', label: 'Cinema', label_te: 'సినిమా', active: true, sort_order: 5 },
+  { id: 'businesses', label: 'Businesses', label_te: 'వ్యాపారాలు', active: true, sort_order: 6 },
+  { id: 'promotions', label: 'Promotions', label_te: 'ఆఫర్లు & ప్రమోషన్లు', active: true, sort_order: 7 },
+  { id: 'notices', label: 'Notices & Events', label_te: 'నోటీసులు & ఈవెంట్స్', active: true, sort_order: 8 },
 ];
+
+const TELUGU_CITY_NAMES = {
+  palamaner: 'పలమనేరు',
+  madanapalle: 'మదనపల్లె',
+  chittoor: 'చిత్తూరు',
+  tirupati: 'తిరుపతి',
+  hyderabad: 'హైదరాబాద్',
+};
+
+const TELUGU_STATE_NAMES = {
+  'Andhra Pradesh': 'ఆంధ్రప్రదేశ్',
+  Telangana: 'తెలంగాణ',
+};
+
+const TELUGU_SECTION_LABELS = {
+  home: 'హోమ్',
+  wishes: 'శుభాకాంక్షలు',
+  news: 'స్థానిక వార్తలు',
+  market_rates: 'కూరగాయల ధరలు',
+  cinema: 'సినిమా',
+  businesses: 'వ్యాపారాలు',
+  promotions: 'ఆఫర్లు & ప్రమోషన్లు',
+  notices: 'నోటీసులు & ఈవెంట్స్',
+};
+
+export function getCityDisplayName(city, lang = 'en') {
+  if (!city) return '';
+  if (lang === 'te') {
+    return city.name_te || TELUGU_CITY_NAMES[city.id] || city.name;
+  }
+  return city.name;
+}
+
+export function getStateDisplayName(stateName, lang = 'en') {
+  if (!stateName) return '';
+  if (lang === 'te') {
+    return TELUGU_STATE_NAMES[stateName] || stateName;
+  }
+  return stateName;
+}
+
+export function getSectionDisplayName(section, lang = 'en') {
+  if (!section) return '';
+  if (typeof section === 'string') {
+    return lang === 'te' ? TELUGU_SECTION_LABELS[section] || section : section;
+  }
+  if (lang === 'te') {
+    return section.label_te || TELUGU_SECTION_LABELS[section.id] || section.label;
+  }
+  return section.label;
+}
 
 function mapProfileToAdmin(profile, fallbackEmail = '', fallbackId = '') {
   const role = profile?.role || 'none';
@@ -87,6 +138,7 @@ export default function App() {
   const [selectedCityId, setSelectedCityId] = useState('palamaner');
   const [activeTab, setActiveTab] = useState('home');
   const [sections, setSections] = useState(DEFAULT_SECTIONS);
+  const [lang, setLang] = useState('en');
 
   const [posts, setPosts] = useState(INITIAL_POSTS);
   const [pendingAdminChanges, setPendingAdminChanges] = useState(INITIAL_PENDING_ADMIN_CHANGES);
@@ -394,6 +446,7 @@ export default function App() {
     const sectionRecord = {
       id: cleanId,
       label: cleanLabel,
+      label_te: (newSec.label_te || '').trim() || cleanLabel,
       active: newSec.active !== false,
       sort_order: nextOrder,
     };
@@ -438,6 +491,7 @@ export default function App() {
     const updatedRecord = {
       ...target,
       label: cleanLabel,
+      label_te: updates.label_te !== undefined ? updates.label_te.trim() : target.label_te,
       active: updates.active !== undefined ? Boolean(updates.active) : target.active !== false,
       sort_order:
         updates.sort_order !== undefined ? Number(updates.sort_order) : target.sort_order || 0,
@@ -731,6 +785,11 @@ export default function App() {
         activeTab={activeTab}
         onSelectTab={setActiveTab}
         currentAdmin={currentAdmin}
+        sections={sections}
+        lang={lang}
+        onChangeLang={setLang}
+        getCityDisplayName={(city) => getCityDisplayName(city, lang)}
+        getSectionDisplayName={(sec) => getSectionDisplayName(sec, lang)}
       />
 
       {toast && (
@@ -765,6 +824,9 @@ export default function App() {
             pendingAdminChanges={pendingAdminChanges}
             wishRequests={wishRequests}
             comments={comments}
+            lang={lang}
+            getCityDisplayName={(city) => getCityDisplayName(city, lang)}
+            getSectionDisplayName={(sec) => getSectionDisplayName(sec, lang)}
             onLogin={setCurrentAdmin}
             onLogout={handleLogout}
             onProposeOrSavePost={handleProposeOrSavePost}
@@ -792,8 +854,13 @@ export default function App() {
             activeTab={activeTab}
             onNavigate={setActiveTab}
             city={currentCity}
+            sections={sections}
             posts={publicCityPosts}
             comments={comments}
+            lang={lang}
+            getCityDisplayName={(c) => getCityDisplayName(c, lang)}
+            getStateDisplayName={(st) => getStateDisplayName(st, lang)}
+            getSectionDisplayName={(sec) => getSectionDisplayName(sec, lang)}
             onAddComment={handleAddComment}
             onSubmitWishRequest={handleSubmitWishRequest}
             onOpenLightbox={(photos, index) => {
@@ -814,7 +881,8 @@ export default function App() {
           backgroundColor: '#ffffff',
         }}
       >
-        <strong>ManaCity</strong> • {currentCity.name}, {currentCity.state} •{' '}
+        <strong>ManaCity</strong> • {getCityDisplayName(currentCity, lang)},{' '}
+        {getStateDisplayName(currentCity.state, lang)} •{' '}
         <em>"{currentCity.tagline}"</em>
       </footer>
 
