@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import Navbar from './components/Navbar';
 import PublicSections from './pages/PublicSections';
 import AdminDashboard from './admin/AdminDashboard';
@@ -83,6 +83,22 @@ const TELUGU_SECTION_LABELS = {
   notices: 'నోటీసులు & ఈవెంట్స్',
 };
 
+function getInitialUrlParams() {
+  if (typeof window === 'undefined') {
+    return { city: 'chowdepalle', tab: 'home', lang: 'en' };
+  }
+  const params = new URLSearchParams(window.location.search);
+  const rawCity = (params.get('city') || '').trim().toLowerCase();
+  const rawTab = (params.get('tab') || params.get('section') || '').trim().toLowerCase();
+  const rawLang = (params.get('lang') || '').trim().toLowerCase();
+
+  return {
+    city: rawCity || 'chowdepalle',
+    tab: rawTab || 'home',
+    lang: rawLang === 'te' ? 'te' : 'en',
+  };
+}
+
 export function getCityDisplayName(city, lang = 'en') {
   if (!city) return '';
   if (lang === 'te') {
@@ -164,11 +180,13 @@ async function extractFunctionError(fnError, fnData) {
 }
 
 export default function App() {
+  const initialParams = useMemo(() => getInitialUrlParams(), []);
+
   const [cities, setCities] = useState(INITIAL_CITIES);
-  const [selectedCityId, setSelectedCityId] = useState('chowdepalle');
-  const [activeTab, setActiveTab] = useState('home');
+  const [selectedCityId, setSelectedCityId] = useState(initialParams.city);
+  const [activeTab, setActiveTab] = useState(initialParams.tab);
   const [sections, setSections] = useState(DEFAULT_SECTIONS);
-  const [lang, setLang] = useState('en');
+  const [lang, setLang] = useState(initialParams.lang);
 
   const [posts, setPosts] = useState(() => ({ ...INITIAL_POSTS }));
   const [pendingAdminChanges, setPendingAdminChanges] = useState(INITIAL_PENDING_ADMIN_CHANGES);
@@ -185,6 +203,81 @@ export default function App() {
     setToast(msg);
     setTimeout(() => setToast(''), 4000);
   };
+
+  // Sync URL query string (?city=...&tab=...&lang=...) for sharing and SEO
+  const syncUrlQuery = useCallback((nextCityId, nextTab, nextLang, replace = false) => {
+    if (typeof window === 'undefined') return;
+    const url = new URL(window.location.href);
+
+    if (nextCityId) {
+      url.searchParams.set('city', nextCityId);
+    } else {
+      url.searchParams.delete('city');
+    }
+
+    if (nextTab && nextTab !== 'home') {
+      url.searchParams.set('tab', nextTab);
+    } else {
+      url.searchParams.delete('tab');
+    }
+    url.searchParams.delete('section');
+
+    if (nextLang && nextLang !== 'en') {
+      url.searchParams.set('lang', nextLang);
+    } else {
+      url.searchParams.delete('lang');
+    }
+
+    const nextRelativeUrl = `${url.pathname}${url.search}${url.hash}`;
+    const currentRelativeUrl = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+
+    if (nextRelativeUrl !== currentRelativeUrl) {
+      if (replace) {
+        window.history.replaceState({ city: nextCityId, tab: nextTab, lang: nextLang }, '', nextRelativeUrl);
+      } else {
+        window.history.pushState({ city: nextCityId, tab: nextTab, lang: nextLang }, '', nextRelativeUrl);
+      }
+    }
+  }, []);
+
+  const handleSelectCity = useCallback(
+    (newCityId) => {
+      setSelectedCityId(newCityId);
+      syncUrlQuery(newCityId, activeTab, lang, false);
+    },
+    [activeTab, lang, syncUrlQuery]
+  );
+
+  const handleSelectTab = useCallback(
+    (newTab) => {
+      setActiveTab(newTab);
+      syncUrlQuery(selectedCityId, newTab, lang, false);
+    },
+    [selectedCityId, lang, syncUrlQuery]
+  );
+
+  const handleChangeLang = useCallback(
+    (newLang) => {
+      setLang(newLang);
+      syncUrlQuery(selectedCityId, activeTab, newLang, false);
+    },
+    [selectedCityId, activeTab, syncUrlQuery]
+  );
+
+  // Ensure initial canonical query params are reflected in URL & handle browser Back/Forward
+  useEffect(() => {
+    syncUrlQuery(selectedCityId, activeTab, lang, true);
+
+    const handlePopState = () => {
+      const updated = getInitialUrlParams();
+      setSelectedCityId(updated.city);
+      setActiveTab(updated.tab);
+      setLang(updated.lang);
+    };
+
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, [selectedCityId, activeTab, lang, syncUrlQuery]);
 
   useEffect(() => {
     let active = true;
@@ -344,6 +437,42 @@ export default function App() {
       cities[0],
     [cities, selectedCityId]
   );
+
+  // Dynamically update document title, meta description, and canonical URL for SEO
+  useEffect(() => {
+    if (typeof document === 'undefined' || !currentCity) return;
+    const cityTitle = getCityDisplayName(currentCity, lang);
+    const stateTitle = getStateDisplayName(currentCity.state, lang);
+    const activeSecObj = sections.find((s) => s.id === activeTab);
+    const secTitle =
+      activeTab === 'admin'
+        ? 'Admin Dashboard'
+        : activeTab !== 'home' && activeSecObj
+        ? getSectionDisplayName(activeSecObj, lang)
+        : '';
+
+    document.title = secTitle
+      ? `${secTitle} — ${cityTitle} | ManaCity`
+      : `ManaCity ${cityTitle}, ${stateTitle} — Local Community Portal`;
+
+    const metaDesc = document.querySelector('meta[name="description"]');
+    if (metaDesc) {
+      metaDesc.setAttribute(
+        'content',
+        `Explore ${cityTitle} (${stateTitle}) political leaders, local news, daily vegetable mandi prices, cinema timings, businesses, and community wishes on ManaCity.`
+      );
+    }
+
+    const canonical = document.querySelector('link[rel="canonical"]');
+    if (canonical) {
+      const canonicalUrl = new URL(window.location.origin + window.location.pathname);
+      canonicalUrl.searchParams.set('city', currentCity.id);
+      if (activeTab && activeTab !== 'home' && activeTab !== 'admin') {
+        canonicalUrl.searchParams.set('tab', activeTab);
+      }
+      canonical.setAttribute('href', canonicalUrl.toString());
+    }
+  }, [currentCity, activeTab, lang, sections]);
 
   // Strict per-city filtering: only items explicitly matching the selected city
   const publicCityPosts = useMemo(() => {
@@ -896,7 +1025,6 @@ export default function App() {
     showToast(`Removed Section Admin ${adminToRemove.name || targetEmail}.`);
   };
 
-  // Per-city hero photo and about text: no cross-city leakage
   const isChowdepalle = (currentCity?.id || selectedCityId) === 'chowdepalle';
   const activeHeroPhoto =
     currentCity?.hero_photo || (isChowdepalle ? CHOWDEPALLE_HERO_PHOTO : '');
@@ -934,13 +1062,13 @@ export default function App() {
       <Navbar
         cities={cities}
         selectedCityId={currentCity?.id || 'chowdepalle'}
-        onSelectCity={setSelectedCityId}
+        onSelectCity={handleSelectCity}
         activeTab={activeTab}
-        onSelectTab={setActiveTab}
+        onSelectTab={handleSelectTab}
         currentAdmin={currentAdmin}
         sections={sections}
         lang={lang}
-        onChangeLang={setLang}
+        onChangeLang={handleChangeLang}
         getCityDisplayName={(city) => getCityDisplayName(city, lang)}
         getSectionDisplayName={(sec) => getSectionDisplayName(sec, lang)}
       />
@@ -1010,7 +1138,7 @@ export default function App() {
         ) : (
           <PublicSections
             activeTab={activeTab}
-            onNavigate={setActiveTab}
+            onNavigate={handleSelectTab}
             city={currentCity}
             sections={sections}
             posts={publicCityPosts}
