@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Shield,
   LogOut,
@@ -100,6 +100,9 @@ export default function AdminDashboard({
   wishRequests,
   comments,
   lang = 'en',
+  defaultHeroPhoto = '',
+  defaultAboutEn = '',
+  defaultAboutTe = '',
   getCityDisplayName,
   getSectionDisplayName,
   onLogin,
@@ -117,6 +120,7 @@ export default function AdminDashboard({
   onApproveComment,
   onRejectComment,
   onAddCity,
+  onUpdateCity,
   onSaveAdmin,
   onRemoveSectionAdmin,
   onOpenLightbox,
@@ -127,7 +131,7 @@ export default function AdminDashboard({
   const [signingIn, setSigningIn] = useState(false);
 
   const [adminTab, setAdminTab] = useState('content');
-  const [selectedSection, setSelectedSection] = useState('wishes');
+  const [selectedSection, setSelectedSection] = useState('leaders');
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
 
@@ -135,10 +139,36 @@ export default function AdminDashboard({
   const [formState, setFormState] = useState({});
   const [photoFiles, setPhotoFiles] = useState([]);
   const [saving, setSaving] = useState(false);
+  const [modalError, setModalError] = useState('');
 
   const [newCityName, setNewCityName] = useState('');
   const [newCityNameTe, setNewCityNameTe] = useState('');
   const [newCityState, setNewCityState] = useState('Andhra Pradesh');
+
+  const chowdepalleObj =
+    (cities || []).find((c) => c.id === 'chowdepalle') || (cities || [])[0] || {};
+  const [heroPhotoUrl, setHeroPhotoUrl] = useState(
+    chowdepalleObj.hero_photo || defaultHeroPhoto || ''
+  );
+  const [heroPhotoFile, setHeroPhotoFile] = useState(null);
+  const [aboutEnText, setAboutEnText] = useState(
+    chowdepalleObj.about_en || defaultAboutEn || ''
+  );
+  const [aboutTeText, setAboutTeText] = useState(
+    chowdepalleObj.about_te || defaultAboutTe || ''
+  );
+  const [savingCityDetails, setSavingCityDetails] = useState(false);
+  const [cityStatus, setCityStatus] = useState({ type: '', message: '' });
+
+  useEffect(() => {
+    const target =
+      (cities || []).find((c) => c.id === 'chowdepalle') || (cities || [])[0];
+    if (target) {
+      setHeroPhotoUrl(target.hero_photo || defaultHeroPhoto || '');
+      setAboutEnText(target.about_en || defaultAboutEn || '');
+      setAboutTeText(target.about_te || defaultAboutTe || '');
+    }
+  }, [cities, defaultHeroPhoto, defaultAboutEn, defaultAboutTe]);
 
   const [newSectionLabel, setNewSectionLabel] = useState('');
   const [newSectionLabelTe, setNewSectionLabelTe] = useState('');
@@ -153,7 +183,7 @@ export default function AdminDashboard({
     password: '',
     role: 'section_admin',
     assigned_cities: ['all'],
-    assigned_sections: ['wishes'],
+    assigned_sections: ['leaders'],
   });
   const [creatingAdmin, setCreatingAdmin] = useState(false);
   const [adminStatus, setAdminStatus] = useState({ type: '', message: '' });
@@ -315,13 +345,13 @@ export default function AdminDashboard({
   const allowedSections = allSections.filter((s) => canAccessSection(s.id));
   const activeSection = canAccessSection(selectedSection)
     ? selectedSection
-    : allowedSections[0]?.id || 'wishes';
+    : allowedSections[0]?.id || 'leaders';
 
   const sectionItems = (posts[activeSection] || []).filter((item) => {
     if (statusFilter !== 'all' && item.status !== statusFilter) return false;
-    const text = `${item.title || ''} ${item.name || ''} ${item.vegetable_name || ''} ${
-      item.movie_name || ''
-    }`.toLowerCase();
+    const text = `${item.title || ''} ${item.name || ''} ${item.party || ''} ${
+      item.vegetable_name || ''
+    } ${item.movie_name || ''}`.toLowerCase();
     return text.includes(searchQuery.toLowerCase());
   });
 
@@ -340,25 +370,40 @@ export default function AdminDashboard({
   })();
 
   const openModal = (item = null) => {
+    setModalError('');
     setEditingItem(item || { isNew: true });
     setPhotoFiles([]);
     setFormState(
-      item || {
-        city_id: 'chowdepalle',
-        category: 'General',
-        type: 'Important Notice',
-        unit: 'kg',
-        featured: false,
-        sponsored: false,
-        status: 'published',
-        expiryOption: '1_week',
-        customExpiry: '',
-      }
+      item
+        ? {
+            ...item,
+            expiryOption: item.expires_at ? 'custom' : 'never',
+            customExpiry: item.expires_at ? item.expires_at.slice(0, 16) : '',
+          }
+        : {
+            city_id: 'chowdepalle',
+            name: '',
+            title: '',
+            party: activeSection === 'leaders' ? 'YSRCP' : 'General',
+            role: activeSection === 'leaders' ? 'MPTC / Constituency Leader' : '',
+            description: '',
+            photo: '',
+            photos: [],
+            category: 'General',
+            type: 'Important Notice',
+            unit: 'kg',
+            featured: false,
+            sponsored: false,
+            status: 'published',
+            expiryOption: activeSection === 'leaders' ? 'never' : '1_week',
+            customExpiry: '',
+          }
     );
   };
 
   const handleSaveModal = async (e) => {
     e.preventDefault();
+    setModalError('');
     try {
       setSaving(true);
       const uploaded = photoFiles.length > 0 ? await uploadPhotos(photoFiles, activeSection) : [];
@@ -367,30 +412,85 @@ export default function AdminDashboard({
           ? computeExpiryDate(formState.expiryOption, formState.customExpiry)
           : formState.expires_at || null;
 
+      const resolvedName = (
+        formState.title ||
+        formState.name ||
+        formState.vegetable_name ||
+        formState.movie_name ||
+        ''
+      ).trim();
+
+      const existingPhotos = Array.isArray(formState.photos)
+        ? formState.photos
+        : formState.photo
+        ? [formState.photo]
+        : [];
+      const mergedPhotos = uploaded.length > 0 ? [...existingPhotos, ...uploaded].slice(0, 4) : existingPhotos;
+      const primaryPhoto = uploaded[0] || formState.photo || mergedPhotos[0] || '';
+
       const payload = {
         ...formState,
+        city_id: formState.city_id || 'chowdepalle',
+        name: resolvedName,
+        title: resolvedName,
+        party: formState.party || '',
+        role: formState.role || '',
+        description: formState.description || '',
+        photo: primaryPhoto,
+        photos: mergedPhotos,
+        status: formState.status || 'published',
         id: editingItem?.id || `${activeSection}-${Date.now()}`,
         expires_at: expiresAt,
         created_at: formState.created_at || new Date().toISOString(),
         updated_date: new Date().toISOString().slice(0, 10),
       };
 
-      if (uploaded.length > 0) {
-        if (activeSection === 'wishes' || activeSection === 'businesses') {
-          payload.photos = [...(formState.photos || []), ...uploaded].slice(0, 4);
-        } else if (activeSection === 'cinema') {
-          payload.poster = uploaded[0];
-        } else if (activeSection === 'promotions') {
-          payload.image = uploaded[0];
-        } else {
-          payload.photo = uploaded[0];
-        }
+      if (activeSection === 'cinema' && primaryPhoto) {
+        payload.poster = primaryPhoto;
+      } else if (activeSection === 'promotions' && primaryPhoto) {
+        payload.image = primaryPhoto;
       }
 
-      onProposeOrSavePost(activeSection, payload, editingItem?.isNew ? 'create' : 'update');
+      await onProposeOrSavePost(activeSection, payload, editingItem?.isNew ? 'create' : 'update');
       setEditingItem(null);
+    } catch (err) {
+      setModalError(err?.message || 'Failed to save post.');
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleSaveChowdepalleDetails = async (e) => {
+    e.preventDefault();
+    setCityStatus({ type: '', message: '' });
+    try {
+      setSavingCityDetails(true);
+      let finalPhoto = heroPhotoUrl.trim();
+      if (heroPhotoFile) {
+        const uploaded = await uploadPhotos([heroPhotoFile], 'cities');
+        if (uploaded[0]) {
+          finalPhoto = uploaded[0];
+          setHeroPhotoUrl(uploaded[0]);
+        }
+      }
+      const targetId = chowdepalleObj.id || 'chowdepalle';
+      await onUpdateCity?.(targetId, {
+        hero_photo: finalPhoto,
+        about_en: aboutEnText.trim(),
+        about_te: aboutTeText.trim(),
+      });
+      setHeroPhotoFile(null);
+      setCityStatus({
+        type: 'success',
+        message: 'Chowdepalle photo and About details saved to database.',
+      });
+    } catch (err) {
+      setCityStatus({
+        type: 'error',
+        message: err?.message || 'Failed to save Chowdepalle details.',
+      });
+    } finally {
+      setSavingCityDetails(false);
     }
   };
 
@@ -444,7 +544,7 @@ export default function AdminDashboard({
     const cleanName = newAdminForm.name.trim();
     const cleanEmail = newAdminForm.email.trim().toLowerCase();
     const cleanPassword = newAdminForm.password;
-    const assignedSection = newAdminForm.assigned_sections[0] || 'wishes';
+    const assignedSection = newAdminForm.assigned_sections[0] || 'leaders';
 
     if (!cleanName) {
       setAdminStatus({ type: 'error', message: 'Please enter Section Admin Name.' });
@@ -483,7 +583,7 @@ export default function AdminDashboard({
         password: '',
         role: 'section_admin',
         assigned_cities: ['all'],
-        assigned_sections: ['wishes'],
+        assigned_sections: ['leaders'],
       });
       setAdminStatus({
         type: 'success',
@@ -523,7 +623,7 @@ export default function AdminDashboard({
           </div>
           <p style={{ fontSize: '0.84rem', color: 'var(--text-secondary)', marginTop: '0.25rem' }}>
             {isSuperAdmin
-              ? 'Full control over sections, posts, cities, section admins, wish payment verifications, and comments.'
+              ? 'Full New, Update, and Delete control over Political Leaders, Chowdepalle photo/about, sections, cities, and approvals.'
               : 'Changes you make are submitted to Super Admin for approval before going live.'}
           </p>
         </div>
@@ -610,7 +710,7 @@ export default function AdminDashboard({
               className={`btn btn-sm ${adminTab === 'cities' ? 'btn-primary' : 'btn-secondary'}`}
               onClick={() => setAdminTab('cities')}
             >
-              <MapPin size={15} /> Manage Cities
+              <MapPin size={15} /> Chowdepalle & Cities
             </button>
             <button
               className={`btn btn-sm ${adminTab === 'admins' ? 'btn-primary' : 'btn-secondary'}`}
@@ -786,7 +886,7 @@ export default function AdminDashboard({
         </div>
       )}
 
-      {/* TAB 1: ASSIGNED SECTION CONTENT */}
+      {/* TAB 1: ASSIGNED SECTION CONTENT (NEW / UPDATE / DELETE) */}
       {adminTab === 'content' && (
         <div>
           <div
@@ -839,10 +939,11 @@ export default function AdminDashboard({
             <table>
               <thead>
                 <tr>
-                  <th>Title / Item</th>
+                  <th>Photo</th>
+                  <th>Title / Leader</th>
+                  <th>Party / Role</th>
                   <th>City</th>
                   <th>Status</th>
-                  <th>Expiry</th>
                   <th>Actions</th>
                 </tr>
               </thead>
@@ -850,9 +951,31 @@ export default function AdminDashboard({
                 {sectionItems.map((item) => {
                   const displayTitle =
                     item.title || item.name || item.vegetable_name || item.movie_name;
+                  const thumb = item.photo || item.photos?.[0] || item.image || item.poster;
                   return (
                     <tr key={item.id}>
+                      <td>
+                        {thumb ? (
+                          <img
+                            src={thumb}
+                            alt={displayTitle}
+                            style={{
+                              width: '44px',
+                              height: '44px',
+                              objectFit: 'cover',
+                              borderRadius: '8px',
+                              cursor: 'pointer',
+                            }}
+                            onClick={() => onOpenLightbox?.([thumb], 0)}
+                          />
+                        ) : (
+                          <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>—</span>
+                        )}
+                      </td>
                       <td style={{ fontWeight: 700 }}>{displayTitle}</td>
+                      <td style={{ fontSize: '0.84rem', color: 'var(--text-secondary)' }}>
+                        {[item.party, item.role].filter(Boolean).join(' • ') || '—'}
+                      </td>
                       <td>{item.city_id}</td>
                       <td>
                         <span
@@ -863,19 +986,14 @@ export default function AdminDashboard({
                           {item.status}
                         </span>
                       </td>
-                      <td style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
-                        {item.expires_at
-                          ? new Date(item.expires_at).toLocaleDateString()
-                          : 'Never Expires'}
-                      </td>
                       <td>
                         <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
                           <button
                             className="btn btn-secondary btn-sm"
                             onClick={() => openModal(item)}
-                            title="Edit"
+                            title="Update"
                           >
-                            <Edit3 size={14} />
+                            <Edit3 size={14} /> Update
                           </button>
                           <button
                             className="btn btn-secondary btn-sm"
@@ -897,7 +1015,7 @@ export default function AdminDashboard({
                             }}
                             title="Delete"
                           >
-                            <Trash2 size={14} />
+                            <Trash2 size={14} /> Delete
                           </button>
                         </div>
                       </td>
@@ -1061,68 +1179,155 @@ export default function AdminDashboard({
         </div>
       )}
 
-      {/* TAB 5: CITIES (SUPER ADMIN ONLY) */}
+      {/* TAB 5: CHOWDEPALLE PHOTO / ABOUT & CITIES (SUPER ADMIN ONLY) */}
       {adminTab === 'cities' && isSuperAdmin && (
-        <div className="form-card">
-          <h3 style={{ marginBottom: '1rem' }}>Add New City</h3>
-          <div className="form-grid" style={{ marginBottom: '1rem' }}>
-            <input
-              className="form-input"
-              placeholder="City Name (e.g., Madanapalle)"
-              value={newCityName}
-              onChange={(e) => setNewCityName(e.target.value)}
-            />
-            <input
-              className="form-input"
-              placeholder="Telugu Name (optional, e.g., మదనపల్లె)"
-              value={newCityNameTe}
-              onChange={(e) => setNewCityNameTe(e.target.value)}
-            />
-            <input
-              className="form-input"
-              placeholder="State"
-              value={newCityState}
-              onChange={(e) => setNewCityState(e.target.value)}
-            />
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
+          <form className="form-card" onSubmit={handleSaveChowdepalleDetails}>
+            <h3 style={{ marginBottom: '0.4rem' }}>
+              Edit Chowdepalle Photo & About Write-Up (Saved to Database)
+            </h3>
+            <p style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', marginBottom: '1rem' }}>
+              Update the Chowdepalle hero background photo and About Chowdepalle text in English and
+              Telugu.
+            </p>
+
+            {cityStatus.message && (
+              <div
+                className={`alert ${
+                  cityStatus.type === 'error' ? 'alert-error' : 'alert-success'
+                }`}
+                style={{ marginBottom: '0.9rem' }}
+              >
+                {cityStatus.message}
+              </div>
+            )}
+
+            <div className="form-grid" style={{ marginBottom: '0.85rem' }}>
+              <div className="form-group">
+                <label className="form-label">Hero Photo URL</label>
+                <input
+                  className="form-input"
+                  placeholder="https://..."
+                  value={heroPhotoUrl}
+                  onChange={(e) => setHeroPhotoUrl(e.target.value)}
+                />
+              </div>
+              <div className="form-group">
+                <label className="form-label">Or Upload New Photo</label>
+                <input
+                  type="file"
+                  accept="image/*"
+                  onChange={(e) => setHeroPhotoFile(e.target.files?.[0] || null)}
+                />
+              </div>
+            </div>
+
+            {heroPhotoUrl && (
+              <div style={{ marginBottom: '1rem' }}>
+                <img
+                  src={heroPhotoUrl}
+                  alt="Chowdepalle preview"
+                  style={{
+                    width: '100%',
+                    maxHeight: '180px',
+                    objectFit: 'cover',
+                    borderRadius: '10px',
+                    border: '1px solid var(--border-color)',
+                  }}
+                />
+              </div>
+            )}
+
+            <div className="form-group">
+              <label className="form-label">About Chowdepalle (English)</label>
+              <textarea
+                className="form-textarea"
+                rows={3}
+                value={aboutEnText}
+                onChange={(e) => setAboutEnText(e.target.value)}
+              />
+            </div>
+
+            <div className="form-group">
+              <label className="form-label">చౌడేపల్లె గురించి (Telugu)</label>
+              <textarea
+                className="form-textarea"
+                rows={3}
+                value={aboutTeText}
+                onChange={(e) => setAboutTeText(e.target.value)}
+              />
+            </div>
+
             <button
-              type="button"
-              className="btn btn-primary"
-              onClick={() => {
-                if (!newCityName.trim()) return;
-                onAddCity({
-                  id: newCityName.trim().toLowerCase().replace(/\s+/g, '-'),
-                  name: newCityName.trim(),
-                  name_te: newCityNameTe.trim() || null,
-                  state: newCityState.trim(),
-                  tagline: `${newCityName.trim()} is full of stories`,
-                  active: true,
-                });
-                setNewCityName('');
-                setNewCityNameTe('');
-              }}
+              type="submit"
+              className="btn btn-primary btn-sm"
+              disabled={savingCityDetails}
             >
-              Add City
+              <Save size={15} /> {savingCityDetails ? 'Saving...' : 'Save Chowdepalle Details'}
             </button>
-          </div>
-          <div className="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>City</th>
-                  <th>State</th>
-                  <th>Tagline</th>
-                </tr>
-              </thead>
-              <tbody>
-                {cities.map((c) => (
-                  <tr key={c.id}>
-                    <td style={{ fontWeight: 700 }}>{cityLabel(c)}</td>
-                    <td>{stateLabel(c.state)}</td>
-                    <td>{c.tagline}</td>
+          </form>
+
+          <div className="form-card">
+            <h3 style={{ marginBottom: '1rem' }}>Add New City</h3>
+            <div className="form-grid" style={{ marginBottom: '1rem' }}>
+              <input
+                className="form-input"
+                placeholder="City Name (e.g., Madanapalle)"
+                value={newCityName}
+                onChange={(e) => setNewCityName(e.target.value)}
+              />
+              <input
+                className="form-input"
+                placeholder="Telugu Name (optional, e.g., మదనపల్లె)"
+                value={newCityNameTe}
+                onChange={(e) => setNewCityNameTe(e.target.value)}
+              />
+              <input
+                className="form-input"
+                placeholder="State"
+                value={newCityState}
+                onChange={(e) => setNewCityState(e.target.value)}
+              />
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => {
+                  if (!newCityName.trim()) return;
+                  onAddCity({
+                    id: newCityName.trim().toLowerCase().replace(/\s+/g, '-'),
+                    name: newCityName.trim(),
+                    name_te: newCityNameTe.trim() || null,
+                    state: newCityState.trim(),
+                    tagline: `${newCityName.trim()} is full of stories`,
+                    active: true,
+                  });
+                  setNewCityName('');
+                  setNewCityNameTe('');
+                }}
+              >
+                Add City
+              </button>
+            </div>
+            <div className="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>City</th>
+                    <th>State</th>
+                    <th>Tagline</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {cities.map((c) => (
+                    <tr key={c.id}>
+                      <td style={{ fontWeight: 700 }}>{cityLabel(c)}</td>
+                      <td>{stateLabel(c.state)}</td>
+                      <td>{c.tagline}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </div>
         </div>
       )}
@@ -1244,13 +1449,16 @@ export default function AdminDashboard({
         </div>
       )}
 
-      {/* ADD / EDIT POST MODAL */}
+      {/* ADD / EDIT POST MODAL WITH ALL OPTIONS */}
       {editingItem && (
         <div className="modal-backdrop" onClick={() => setEditingItem(null)}>
           <div className="modal-box" onClick={(e) => e.stopPropagation()}>
             <h3 style={{ marginBottom: '1rem' }}>
-              {editingItem.isNew ? 'Add New Post' : 'Edit Post'}
+              {editingItem.isNew ? 'Add New Post' : 'Update Post'}
             </h3>
+
+            {modalError && <div className="alert alert-error" style={{ marginBottom: '0.75rem' }}>{modalError}</div>}
+
             <form onSubmit={handleSaveModal}>
               <div className="form-group">
                 <label className="form-label">Title / Name</label>
@@ -1263,10 +1471,93 @@ export default function AdminDashboard({
                     formState.movie_name ||
                     ''
                   }
-                  onChange={(e) => setFormState({ ...formState, title: e.target.value })}
+                  onChange={(e) =>
+                    setFormState({
+                      ...formState,
+                      title: e.target.value,
+                      name: e.target.value,
+                    })
+                  }
                   required
                 />
               </div>
+
+              <div className="form-grid" style={{ marginBottom: '0.85rem' }}>
+                <div className="form-group">
+                  <label className="form-label">Party (e.g., YSRCP, TDP)</label>
+                  <input
+                    className="form-input"
+                    value={formState.party || ''}
+                    onChange={(e) => setFormState({ ...formState, party: e.target.value })}
+                  />
+                </div>
+                <div className="form-group">
+                  <label className="form-label">Role / Constituency</label>
+                  <input
+                    className="form-input"
+                    value={formState.role || ''}
+                    onChange={(e) => setFormState({ ...formState, role: e.target.value })}
+                  />
+                </div>
+              </div>
+
+              <div className="form-grid" style={{ marginBottom: '0.85rem' }}>
+                <div className="form-group">
+                  <label className="form-label">City</label>
+                  <select
+                    className="form-select"
+                    value={formState.city_id || 'chowdepalle'}
+                    onChange={(e) => setFormState({ ...formState, city_id: e.target.value })}
+                  >
+                    {(cities || []).map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {cityLabel(c)}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="form-group">
+                  <label className="form-label">Status</label>
+                  <select
+                    className="form-select"
+                    value={formState.status || 'published'}
+                    onChange={(e) => setFormState({ ...formState, status: e.target.value })}
+                  >
+                    <option value="published">Published</option>
+                    <option value="archived">Archived</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="form-group">
+                <label className="form-label">Expiry</label>
+                <select
+                  className="form-select"
+                  value={formState.expiryOption || 'never'}
+                  onChange={(e) => setFormState({ ...formState, expiryOption: e.target.value })}
+                >
+                  <option value="never">Never Expires</option>
+                  <option value="24_hours">24 Hours</option>
+                  <option value="3_days">3 Days</option>
+                  <option value="1_week">1 Week</option>
+                  <option value="1_month">1 Month</option>
+                  <option value="custom">Custom Date</option>
+                </select>
+              </div>
+
+              {formState.expiryOption === 'custom' && (
+                <div className="form-group">
+                  <label className="form-label">Custom Expiry Date & Time</label>
+                  <input
+                    type="datetime-local"
+                    className="form-input"
+                    value={formState.customExpiry || ''}
+                    onChange={(e) => setFormState({ ...formState, customExpiry: e.target.value })}
+                  />
+                </div>
+              )}
+
               <div className="form-group">
                 <label className="form-label">Description / Details</label>
                 <textarea
@@ -1275,6 +1566,7 @@ export default function AdminDashboard({
                   onChange={(e) => setFormState({ ...formState, description: e.target.value })}
                 />
               </div>
+
               <div className="form-group">
                 <label className="form-label">Photos</label>
                 <input
@@ -1284,6 +1576,7 @@ export default function AdminDashboard({
                   onChange={(e) => setPhotoFiles(Array.from(e.target.files || []))}
                 />
               </div>
+
               <div style={{ display: 'flex', gap: '0.6rem', justifyContent: 'flex-end' }}>
                 <button
                   type="button"
