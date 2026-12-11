@@ -23,6 +23,7 @@ import {
   insertCommentToDb,
   updateCommentStatusInDb,
   insertCityToDb,
+  updateCityInDb,
 } from './services/dataService';
 import { supabase, isSupabaseConfigured } from './services/supabaseClient';
 
@@ -33,12 +34,12 @@ export const CHOWDEPALLE_ABOUT = {
   en: {
     heading: 'About Chowdepalle',
     summary:
-      'Chowdepalle is a scenic mandal headquarters and Grama Panchayat (PIN 517257) in the Punganur Assembly constituency, nestled amid hills and connected by road to Punganur (~16 km), Madanapalle, and Chittoor. The town and surrounding villages are known for agriculture, daily community life, and the historic Mrutyunjayeswara Swamy Temple.',
+      'Chowdepalle is a scenic mandal headquarters and Grama Panchayat (PIN 517257) in the Punganur Assembly constituency, surrounded by hills and connected by road to Punganur (~16 km), Madanapalle, Piler, and Chittoor. The town and surrounding villages are known for agriculture, community life, and the historic Abhishtada Mrutyunjayeswara Swamy Temple.',
   },
   te: {
     heading: 'చౌడేపల్లె గురించి',
     summary:
-      'చౌడేపల్లె పుంగనూరు నియోజకవర్గంలోని ఒక మండల కేంద్రం మరియు గ్రామ పంచాయతీ (పిన్ 517257). కొండల మధ్య ఆహ్లాదకరమైన వాతావరణంలో ఉన్న ఈ ప్రాంతం పుంగనూరు (~16 కి.మీ), మదనపల్లె, చిత్తూరు పట్టణాలకు రహదారి మార్గంలో అనుసంధానించబడి ఉంది. వ్యవసాయం, రోజువారీ ప్రజాజీవనం మరియు ప్రసిద్ధ మృత్యుంజయేశ్వర స్వామి ఆలయానికి ఇది ప్రసిద్ధి.',
+      'చౌడేపల్లె పుంగనూరు నియోజకవర్గంలోని ఒక మండల కేంద్రం మరియు గ్రామ పంచాయతీ (పిన్ 517257). కొండల మధ్య ప్రశాంతమైన వాతావరణంలో ఉన్న ఈ ప్రాంతం పుంగనూరు (~16 కి.మీ), మదనపల్లె, పీలేరు, చిత్తూరు పట్టణాలకు రహదారి మార్గంలో అనుసంధానించబడి ఉంది. వ్యవసాయం, ప్రజాజీవనం మరియు ప్రసిద్ధ అభీష్టద మృత్యుంజయేశ్వర స్వామి ఆలయానికి ఇది ప్రసిద్ధి.',
   },
 };
 
@@ -415,7 +416,7 @@ export default function App() {
     setCurrentAdmin(null);
   };
 
-  const applyPostDirectly = (section, item) => {
+  const applyPostDirectly = async (section, item) => {
     setPosts((prev) => {
       const list = prev[section] || [];
       const exists = list.some((p) => p.id === item.id);
@@ -424,15 +425,18 @@ export default function App() {
         [section]: exists ? list.map((p) => (p.id === item.id ? item : p)) : [item, ...list],
       };
     });
-    upsertSectionPostToDb(section, item).catch((err) =>
-      showToast(`DB sync warning: ${err.message}`)
-    );
+    try {
+      await upsertSectionPostToDb(section, item);
+    } catch (err) {
+      showToast(`DB save error (${section}): ${err.message}`);
+      throw err;
+    }
   };
 
-  const handleProposeOrSavePost = (section, item, action = 'update') => {
+  const handleProposeOrSavePost = async (section, item, action = 'update') => {
     if (currentAdmin?.role === 'super_admin') {
-      applyPostDirectly(section, item);
-      showToast('Published directly by Super Admin.');
+      await applyPostDirectly(section, item);
+      showToast('Published to database by Super Admin.');
     } else if (currentAdmin?.role === 'section_admin') {
       const changeObj = {
         id: `chg-${Date.now()}`,
@@ -444,10 +448,13 @@ export default function App() {
         created_at: new Date().toISOString(),
       };
       setPendingAdminChanges((prev) => [changeObj, ...prev]);
-      insertPendingAdminChangeToDb(changeObj).catch((err) =>
-        showToast(`DB sync warning: ${err.message}`)
-      );
-      showToast('Sent to Super Admin for approval before going live.');
+      try {
+        await insertPendingAdminChangeToDb(changeObj);
+        showToast('Sent to Super Admin for approval before going live.');
+      } catch (err) {
+        showToast(`DB sync warning: ${err.message}`);
+        throw err;
+      }
     }
   };
 
@@ -460,7 +467,9 @@ export default function App() {
       }));
       deleteSectionPostFromDb(chg.section, chg.payload.id).catch(console.error);
     } else {
-      applyPostDirectly(chg.section, { ...chg.payload, status: chg.payload.status || 'published' });
+      applyPostDirectly(chg.section, { ...chg.payload, status: chg.payload.status || 'published' }).catch(
+        console.error
+      );
     }
     setPendingAdminChanges((prev) => prev.filter((c) => c.id !== chg.id));
     resolvePendingAdminChangeInDb(chg.id, 'approved').catch(console.error);
@@ -511,7 +520,7 @@ export default function App() {
       status: nextStatus,
       expires_at: nextStatus === 'published' ? computeExpiryDate('1_week') : target.expires_at,
     };
-    handleProposeOrSavePost(section, updated, 'update');
+    handleProposeOrSavePost(section, updated, 'update').catch(console.error);
   };
 
   const handleAddSection = async (newSec) => {
@@ -655,7 +664,7 @@ export default function App() {
       expires_at: computeExpiryDate('1_week'),
       created_at: new Date().toISOString(),
     };
-    applyPostDirectly('wishes', newWish);
+    applyPostDirectly('wishes', newWish).catch(console.error);
     setWishRequests((prev) => prev.filter((r) => r.id !== req.id));
     resolveWishRequestInDb(req.id, 'approved').catch(console.error);
     showToast('Payment verified & Wish published!');
@@ -700,6 +709,22 @@ export default function App() {
     setCities((prev) => [...prev, city]);
     insertCityToDb(city).catch((err) => showToast(`DB sync warning: ${err.message}`));
     showToast(`Added ${city.name}`);
+  };
+
+  const handleUpdateCity = async (cityId, updates) => {
+    if (currentAdmin?.role !== 'super_admin') {
+      throw new Error('Only Super Admin can update city photo and about details.');
+    }
+    setCities((prev) =>
+      prev.map((c) => (c.id === cityId ? { ...c, ...updates } : c))
+    );
+    try {
+      await updateCityInDb(cityId, updates);
+      showToast('Updated Chowdepalle / city photo & about details in database.');
+    } catch (err) {
+      showToast(`City DB error: ${err.message}`);
+      throw err;
+    }
   };
 
   const handleSaveAdmin = async (adm) => {
@@ -860,6 +885,18 @@ export default function App() {
     showToast(`Removed Section Admin ${adminToRemove.name || targetEmail}.`);
   };
 
+  const activeHeroPhoto = currentCity?.hero_photo || CHOWDEPALLE_HERO_PHOTO;
+  const activeAbout = {
+    heading:
+      lang === 'te'
+        ? CHOWDEPALLE_ABOUT.te.heading
+        : CHOWDEPALLE_ABOUT.en.heading,
+    summary:
+      lang === 'te'
+        ? currentCity?.about_te || CHOWDEPALLE_ABOUT.te.summary
+        : currentCity?.about_en || CHOWDEPALLE_ABOUT.en.summary,
+  };
+
   return (
     <div
       style={{
@@ -915,6 +952,9 @@ export default function App() {
             wishRequests={wishRequests}
             comments={comments}
             lang={lang}
+            defaultHeroPhoto={CHOWDEPALLE_HERO_PHOTO}
+            defaultAboutEn={CHOWDEPALLE_ABOUT.en.summary}
+            defaultAboutTe={CHOWDEPALLE_ABOUT.te.summary}
             getCityDisplayName={(city) => getCityDisplayName(city, lang)}
             getSectionDisplayName={(sec) => getSectionDisplayName(sec, lang)}
             onLogin={setCurrentAdmin}
@@ -932,6 +972,7 @@ export default function App() {
             onApproveComment={handleApproveComment}
             onRejectComment={handleRejectComment}
             onAddCity={handleAddCity}
+            onUpdateCity={handleUpdateCity}
             onSaveAdmin={handleSaveAdmin}
             onRemoveSectionAdmin={handleRemoveSectionAdmin}
             onOpenLightbox={(photos, index) => {
@@ -948,8 +989,8 @@ export default function App() {
             posts={publicCityPosts}
             comments={comments}
             lang={lang}
-            heroPhoto={CHOWDEPALLE_HERO_PHOTO}
-            aboutChowdepalle={CHOWDEPALLE_ABOUT[lang] || CHOWDEPALLE_ABOUT.en}
+            heroPhoto={activeHeroPhoto}
+            aboutChowdepalle={activeAbout}
             getCityDisplayName={(c) => getCityDisplayName(c, lang)}
             getStateDisplayName={(st) => getStateDisplayName(st, lang)}
             getSectionDisplayName={(sec) => getSectionDisplayName(sec, lang)}
