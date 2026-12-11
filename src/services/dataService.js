@@ -212,18 +212,14 @@ export async function fetchAllSupabaseData(fallback) {
         : fallback.cities,
     posts,
     pendingAdminChanges:
-      !pendingRes.error && Array.isArray(pendingRes.data)
-        ? pendingRes.data
-        : fallback.pendingAdminChanges,
+      !pendingRes.error && Array.isArray(pendingRes.data) ? pendingRes.data : [],
     wishRequests:
       !wishReqRes.error && Array.isArray(wishReqRes.data)
-        ? wishReqRes.data
-        : fallback.wishRequests,
+        ? wishReqRes.data.filter((w) => !w.status || w.status === 'pending')
+        : [],
     comments:
-      !commentsRes.error && Array.isArray(commentsRes.data)
-        ? commentsRes.data
-        : fallback.comments,
-    profiles: !profilesRes.error && Array.isArray(profilesRes.data) ? profilesRes.data : [],
+      !commentsRes.error && Array.isArray(commentsRes.data) ? commentsRes.data : [],
+   
   };
 }
 
