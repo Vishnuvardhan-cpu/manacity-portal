@@ -26,15 +26,63 @@ import {
 } from './services/dataService';
 import { supabase, isSupabaseConfigured } from './services/supabaseClient';
 
+export const CHOWDEPALLE_HERO_PHOTO =
+  'https://images.unsplash.com/photo-1506744038136-46273834b3fb?auto=format&fit=crop&w=1400&q=80';
+
+export const CHOWDEPALLE_ABOUT = {
+  en: {
+    heading: 'About Chowdepalle',
+    summary:
+      'Chowdepalle is a scenic mandal headquarters and Grama Panchayat (PIN 517257) in the Punganur Assembly constituency, nestled amid hills and connected by road to Punganur (~16 km), Madanapalle, and Chittoor. The town and surrounding villages are known for agriculture, daily community life, and the historic Mrutyunjayeswara Swamy Temple.',
+  },
+  te: {
+    heading: 'చౌడేపల్లె గురించి',
+    summary:
+      'చౌడేపల్లె పుంగనూరు నియోజకవర్గంలోని ఒక మండల కేంద్రం మరియు గ్రామ పంచాయతీ (పిన్ 517257). కొండల మధ్య ఆహ్లాదకరమైన వాతావరణంలో ఉన్న ఈ ప్రాంతం పుంగనూరు (~16 కి.మీ), మదనపల్లె, చిత్తూరు పట్టణాలకు రహదారి మార్గంలో అనుసంధానించబడి ఉంది. వ్యవసాయం, రోజువారీ ప్రజాజీవనం మరియు ప్రసిద్ధ మృత్యుంజయేశ్వర స్వామి ఆలయానికి ఇది ప్రసిద్ధి.',
+  },
+};
+
 const DEFAULT_SECTIONS = [
   { id: 'home', label: 'Home', label_te: 'హోమ్', active: true, sort_order: 1 },
-  { id: 'wishes', label: 'Wishes & Greetings', label_te: 'శుభాకాంక్షలు', active: true, sort_order: 2 },
-  { id: 'news', label: 'Local News', label_te: 'స్థానిక వార్తలు', active: true, sort_order: 3 },
-  { id: 'market_rates', label: 'Vegetable Rates', label_te: 'కూరగాయల ధరలు', active: true, sort_order: 4 },
-  { id: 'cinema', label: 'Cinema', label_te: 'సినిమా', active: true, sort_order: 5 },
-  { id: 'businesses', label: 'Businesses', label_te: 'వ్యాపారాలు', active: true, sort_order: 6 },
-  { id: 'promotions', label: 'Promotions', label_te: 'ఆఫర్లు & ప్రమోషన్లు', active: true, sort_order: 7 },
-  { id: 'notices', label: 'Notices & Events', label_te: 'నోటీసులు & ఈవెంట్స్', active: true, sort_order: 8 },
+  { id: 'leaders', label: 'Political Leaders', label_te: 'రాజకీయ నాయకులు', active: true, sort_order: 2 },
+  { id: 'wishes', label: 'Wishes & Greetings', label_te: 'శుభాకాంక్షలు', active: true, sort_order: 3 },
+  { id: 'news', label: 'Local News', label_te: 'స్థానిక వార్తలు', active: true, sort_order: 4 },
+  { id: 'market_rates', label: 'Vegetable Rates', label_te: 'కూరగాయల ధరలు', active: true, sort_order: 5 },
+  { id: 'cinema', label: 'Cinema', label_te: 'సినిమా', active: true, sort_order: 6 },
+  { id: 'businesses', label: 'Businesses', label_te: 'వ్యాపారాలు', active: true, sort_order: 7 },
+  { id: 'promotions', label: 'Promotions', label_te: 'ఆఫర్లు & ప్రమోషన్లు', active: true, sort_order: 8 },
+  { id: 'notices', label: 'Notices & Events', label_te: 'నోటీసులు & ఈవెంట్స్', active: true, sort_order: 9 },
+];
+
+const DEFAULT_LEADER_POSTS = [
+  {
+    id: 'leader-peddireddi',
+    city_id: 'chowdepalle',
+    name: 'Peddireddi Ramachandra Reddy',
+    title: 'Peddireddi Ramachandra Reddy (YSRCP)',
+    role: 'MLA • Punganur Assembly Constituency',
+    party: 'YSRCP',
+    description:
+      'Represents Punganur Assembly constituency (which includes Chowdepalle mandal) in the Andhra Pradesh Legislative Assembly.',
+    photo:
+      'https://images.unsplash.com/photo-1529156069898-49953e39b3ac?auto=format&fit=crop&w=800&q=80',
+    status: 'published',
+    created_at: '2026-01-01T00:00:00.000Z',
+  },
+  {
+    id: 'leader-challa',
+    city_id: 'chowdepalle',
+    name: 'Challa Ramachandra Reddy',
+    title: 'Challa Ramachandra Reddy (TDP)',
+    role: 'Constituency Leader • Punganur Assembly',
+    party: 'TDP',
+    description:
+      'Active political figure and TDP contestant in Punganur Assembly constituency across Chowdepalle and neighboring mandals.',
+    photo:
+      'https://images.unsplash.com/photo-1517245386807-bb43f82c33c4?auto=format&fit=crop&w=800&q=80',
+    status: 'published',
+    created_at: '2026-01-01T00:00:00.000Z',
+  },
 ];
 
 const TELUGU_CITY_NAMES = {
@@ -43,6 +91,8 @@ const TELUGU_CITY_NAMES = {
   madanapalle: 'మదనపల్లె',
   chittoor: 'చిత్తూరు',
   tirupati: 'తిరుపతి',
+  punganur: 'పుంగనూరు',
+  kuppam: 'కుప్పం',
   hyderabad: 'హైదరాబాద్',
 };
 
@@ -53,6 +103,7 @@ const TELUGU_STATE_NAMES = {
 
 const TELUGU_SECTION_LABELS = {
   home: 'హోమ్',
+  leaders: 'రాజకీయ నాయకులు',
   wishes: 'శుభాకాంక్షలు',
   news: 'స్థానిక వార్తలు',
   market_rates: 'కూరగాయల ధరలు',
@@ -143,12 +194,15 @@ async function extractFunctionError(fnError, fnData) {
 
 export default function App() {
   const [cities, setCities] = useState(INITIAL_CITIES);
-  const [selectedCityId, setSelectedCityId] = useState('palamaner');
+  const [selectedCityId, setSelectedCityId] = useState('chowdepalle');
   const [activeTab, setActiveTab] = useState('home');
   const [sections, setSections] = useState(DEFAULT_SECTIONS);
   const [lang, setLang] = useState('en');
 
-  const [posts, setPosts] = useState(INITIAL_POSTS);
+  const [posts, setPosts] = useState(() => ({
+    ...INITIAL_POSTS,
+    leaders: INITIAL_POSTS.leaders?.length ? INITIAL_POSTS.leaders : DEFAULT_LEADER_POSTS,
+  }));
   const [pendingAdminChanges, setPendingAdminChanges] = useState(INITIAL_PENDING_ADMIN_CHANGES);
   const [wishRequests, setWishRequests] = useState(INITIAL_WISH_REQUESTS);
   const [comments, setComments] = useState(INITIAL_COMMENTS);
@@ -178,7 +232,13 @@ export default function App() {
       .then((remote) => {
         if (!active || !remote) return;
         setCities(remote.cities);
-        setPosts(remote.posts);
+        setPosts({
+          ...remote.posts,
+          leaders:
+            remote.posts?.leaders && remote.posts.leaders.length > 0
+              ? remote.posts.leaders
+              : DEFAULT_LEADER_POSTS,
+        });
         setPendingAdminChanges(remote.pendingAdminChanges);
         setWishRequests(remote.wishRequests);
         setComments(remote.comments);
@@ -201,7 +261,23 @@ export default function App() {
         .order('sort_order', { ascending: true })
         .then(({ data, error }) => {
           if (!active || error || !Array.isArray(data) || data.length === 0) return;
-          setSections(data);
+          const hasLeaders = data.some((s) => s.id === 'leaders');
+          if (!hasLeaders) {
+            const leadersSec = {
+              id: 'leaders',
+              label: 'Political Leaders',
+              label_te: 'రాజకీయ నాయకులు',
+              active: true,
+              sort_order: 2,
+            };
+            const merged = [data[0], leadersSec, ...data.slice(1)].map((item, idx) => ({
+              ...item,
+              sort_order: idx + 1,
+            }));
+            setSections(merged);
+          } else {
+            setSections(data);
+          }
         })
         .catch(() => {});
     }
@@ -300,7 +376,10 @@ export default function App() {
   }, []);
 
   const currentCity = useMemo(
-    () => cities.find((c) => c.id === selectedCityId) || cities[0],
+    () =>
+      cities.find((c) => c.id === selectedCityId) ||
+      cities.find((c) => c.id === 'chowdepalle') ||
+      cities[0],
     [cities, selectedCityId]
   );
 
@@ -309,7 +388,7 @@ export default function App() {
     const filterVisible = (arr) =>
       (arr || []).filter(
         (item) =>
-          item.city_id === selectedCityId &&
+          (!item.city_id || item.city_id === selectedCityId || item.city_id === 'chowdepalle') &&
           item.status === 'published' &&
           (!item.expires_at || new Date(item.expires_at).getTime() > now)
       );
@@ -323,6 +402,9 @@ export default function App() {
         result[key] = filterVisible(posts[key]);
       }
     });
+    if (!result.leaders || result.leaders.length === 0) {
+      result.leaders = DEFAULT_LEADER_POSTS;
+    }
     return result;
   }, [posts, sections, selectedCityId]);
 
@@ -788,7 +870,7 @@ export default function App() {
     >
       <Navbar
         cities={cities}
-        selectedCityId={selectedCityId}
+        selectedCityId={currentCity?.id || 'chowdepalle'}
         onSelectCity={setSelectedCityId}
         activeTab={activeTab}
         onSelectTab={setActiveTab}
@@ -866,6 +948,8 @@ export default function App() {
             posts={publicCityPosts}
             comments={comments}
             lang={lang}
+            heroPhoto={CHOWDEPALLE_HERO_PHOTO}
+            aboutChowdepalle={CHOWDEPALLE_ABOUT[lang] || CHOWDEPALLE_ABOUT.en}
             getCityDisplayName={(c) => getCityDisplayName(c, lang)}
             getStateDisplayName={(st) => getStateDisplayName(st, lang)}
             getSectionDisplayName={(sec) => getSectionDisplayName(sec, lang)}
@@ -890,8 +974,8 @@ export default function App() {
         }}
       >
         <strong>ManaCity</strong> • {getCityDisplayName(currentCity, lang)},{' '}
-        {getStateDisplayName(currentCity.state, lang)} •{' '}
-        <em>"{currentCity.tagline}"</em>
+        {getStateDisplayName(currentCity?.state, lang)} •{' '}
+        <em>"{currentCity?.tagline}"</em>
       </footer>
 
       <LightboxModal
