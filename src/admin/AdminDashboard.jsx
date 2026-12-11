@@ -23,17 +23,19 @@ import { supabase, isSupabaseConfigured } from '../services/supabaseClient';
 
 const FALLBACK_SECTIONS = [
   { id: 'home', label: 'Home', label_te: 'హోమ్', active: true, sort_order: 1 },
-  { id: 'wishes', label: 'Wishes & Greetings', label_te: 'శుభాకాంక్షలు', active: true, sort_order: 2 },
-  { id: 'news', label: 'Local News', label_te: 'స్థానిక వార్తలు', active: true, sort_order: 3 },
-  { id: 'market_rates', label: 'Vegetable Rates', label_te: 'కూరగాయల ధరలు', active: true, sort_order: 4 },
-  { id: 'cinema', label: 'Cinema', label_te: 'సినిమా', active: true, sort_order: 5 },
-  { id: 'businesses', label: 'Businesses', label_te: 'వ్యాపారాలు', active: true, sort_order: 6 },
-  { id: 'promotions', label: 'Promotions', label_te: 'ఆఫర్లు & ప్రమోషన్లు', active: true, sort_order: 7 },
-  { id: 'notices', label: 'Notices & Events', label_te: 'నోటీసులు & ఈవెంట్స్', active: true, sort_order: 8 },
+  { id: 'leaders', label: 'Political Leaders', label_te: 'రాజకీయ నాయకులు', active: true, sort_order: 2 },
+  { id: 'wishes', label: 'Wishes & Greetings', label_te: 'శుభాకాంక్షలు', active: true, sort_order: 3 },
+  { id: 'news', label: 'Local News', label_te: 'స్థానిక వార్తలు', active: true, sort_order: 4 },
+  { id: 'market_rates', label: 'Vegetable Rates', label_te: 'కూరగాయల ధరలు', active: true, sort_order: 5 },
+  { id: 'cinema', label: 'Cinema', label_te: 'సినిమా', active: true, sort_order: 6 },
+  { id: 'businesses', label: 'Businesses', label_te: 'వ్యాపారాలు', active: true, sort_order: 7 },
+  { id: 'promotions', label: 'Promotions', label_te: 'ఆఫర్లు & ప్రమోషన్లు', active: true, sort_order: 8 },
+  { id: 'notices', label: 'Notices & Events', label_te: 'నోటీసులు & ఈవెంట్స్', active: true, sort_order: 9 },
 ];
 
 const TELUGU_SECTIONS = {
   home: 'హోమ్',
+  leaders: 'రాజకీయ నాయకులు',
   wishes: 'శుభాకాంక్షలు',
   news: 'స్థానిక వార్తలు',
   market_rates: 'కూరగాయల ధరలు',
@@ -139,6 +141,7 @@ export default function AdminDashboard({
   const [newCityState, setNewCityState] = useState('Andhra Pradesh');
 
   const [newSectionLabel, setNewSectionLabel] = useState('');
+  const [newSectionLabelTe, setNewSectionLabelTe] = useState('');
   const [newSectionId, setNewSectionId] = useState('');
   const [sectionStatus, setSectionStatus] = useState({ type: '', message: '' });
   const [editingSectionId, setEditingSectionId] = useState(null);
@@ -341,7 +344,7 @@ export default function AdminDashboard({
     setPhotoFiles([]);
     setFormState(
       item || {
-        city_id: cities[0]?.id || 'palamaner',
+        city_id: 'chowdepalle',
         category: 'General',
         type: 'Important Notice',
         unit: 'kg',
@@ -401,9 +404,11 @@ export default function AdminDashboard({
       await onAddSection?.({
         id: newSectionId.trim() || newSectionLabel.trim(),
         label: newSectionLabel.trim(),
+        label_te: newSectionLabelTe.trim() || newSectionLabel.trim(),
         active: true,
       });
       setNewSectionLabel('');
+      setNewSectionLabelTe('');
       setNewSectionId('');
       setSectionStatus({ type: 'success', message: 'Section added successfully.' });
     } catch (err) {
@@ -643,6 +648,12 @@ export default function AdminDashboard({
               placeholder="New Section Name (e.g., Jobs & Careers)"
               value={newSectionLabel}
               onChange={(e) => setNewSectionLabel(e.target.value)}
+            />
+            <input
+              className="form-input"
+              placeholder="Telugu Name (optional, e.g., ఉద్యోగాలు)"
+              value={newSectionLabelTe}
+              onChange={(e) => setNewSectionLabelTe(e.target.value)}
             />
             <input
               className="form-input"
@@ -1074,5 +1085,221 @@ export default function AdminDashboard({
               onChange={(e) => setNewCityState(e.target.value)}
             />
             <button
+              type="button"
               className="btn btn-primary"
-              onClick={() =>
+              onClick={() => {
+                if (!newCityName.trim()) return;
+                onAddCity({
+                  id: newCityName.trim().toLowerCase().replace(/\s+/g, '-'),
+                  name: newCityName.trim(),
+                  name_te: newCityNameTe.trim() || null,
+                  state: newCityState.trim(),
+                  tagline: `${newCityName.trim()} is full of stories`,
+                  active: true,
+                });
+                setNewCityName('');
+                setNewCityNameTe('');
+              }}
+            >
+              Add City
+            </button>
+          </div>
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>City</th>
+                  <th>State</th>
+                  <th>Tagline</th>
+                </tr>
+              </thead>
+              <tbody>
+                {cities.map((c) => (
+                  <tr key={c.id}>
+                    <td style={{ fontWeight: 700 }}>{cityLabel(c)}</td>
+                    <td>{stateLabel(c.state)}</td>
+                    <td>{c.tagline}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 6: ADMINS (SUPER ADMIN ONLY - ONE SUPER ADMIN + SECTION ADMINS) */}
+      {adminTab === 'admins' && isSuperAdmin && (
+        <div className="form-card">
+          <h3 style={{ marginBottom: '0.4rem' }}>Create & Assign Section Admin</h3>
+          <p style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', marginBottom: '1rem' }}>
+            Enter Name, Email, Password (min 6 characters), and Section to create a Section Admin
+            login directly from the website. Only one Super Admin exists.
+          </p>
+
+          {adminStatus.message && (
+            <div
+              className={`alert ${
+                adminStatus.type === 'error' ? 'alert-error' : 'alert-success'
+              }`}
+              style={{ marginBottom: '0.9rem' }}
+            >
+              {adminStatus.message}
+            </div>
+          )}
+
+          <div className="form-grid">
+            <input
+              className="form-input"
+              placeholder="Section Admin Name"
+              value={newAdminForm.name}
+              onChange={(e) => setNewAdminForm({ ...newAdminForm, name: e.target.value })}
+            />
+            <input
+              type="email"
+              className="form-input"
+              placeholder="Section Admin Email"
+              value={newAdminForm.email}
+              onChange={(e) => setNewAdminForm({ ...newAdminForm, email: e.target.value })}
+            />
+            <input
+              type="password"
+              className="form-input"
+              placeholder="Set Password (min 6 chars)"
+              value={newAdminForm.password}
+              onChange={(e) => setNewAdminForm({ ...newAdminForm, password: e.target.value })}
+            />
+            <select
+              className="form-select"
+              value={newAdminForm.assigned_sections[0]}
+              onChange={(e) =>
+                setNewAdminForm({ ...newAdminForm, assigned_sections: [e.target.value] })
+              }
+            >
+              {allSections.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {sectionLabel(s)} Admin
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={creatingAdmin}
+              onClick={handleCreateSectionAdmin}
+            >
+              {creatingAdmin ? 'Creating...' : 'Create Section Admin'}
+            </button>
+          </div>
+
+          <div className="table-wrap" style={{ marginTop: '1.25rem' }}>
+            <table>
+              <thead>
+                <tr>
+                  <th>Name</th>
+                  <th>Email</th>
+                  <th>Role / Assigned Section</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {visibleAdmins.map((a) => (
+                  <tr key={a.id || a.email}>
+                    <td style={{ fontWeight: 700 }}>{a.name}</td>
+                    <td>{a.email}</td>
+                    <td>
+                      <span className="badge badge-orange">
+                        {a.role === 'super_admin'
+                          ? 'Super Admin'
+                          : `Section Admin: ${(a.assigned_sections || []).join(', ')}`}
+                      </span>
+                    </td>
+                    <td>
+                      {a.role === 'super_admin' ? (
+                        <span style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
+                          Protected
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          className="btn btn-danger btn-sm"
+                          onClick={() => {
+                            if (
+                              window.confirm(
+                                `Remove Section Admin ${a.name || a.email}? They will lose admin dashboard access.`
+                              )
+                            ) {
+                              onRemoveSectionAdmin(a);
+                            }
+                          }}
+                        >
+                          <UserMinus size={14} /> Remove
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* ADD / EDIT POST MODAL */}
+      {editingItem && (
+        <div className="modal-backdrop" onClick={() => setEditingItem(null)}>
+          <div className="modal-box" onClick={(e) => e.stopPropagation()}>
+            <h3 style={{ marginBottom: '1rem' }}>
+              {editingItem.isNew ? 'Add New Post' : 'Edit Post'}
+            </h3>
+            <form onSubmit={handleSaveModal}>
+              <div className="form-group">
+                <label className="form-label">Title / Name</label>
+                <input
+                  className="form-input"
+                  value={
+                    formState.title ||
+                    formState.name ||
+                    formState.vegetable_name ||
+                    formState.movie_name ||
+                    ''
+                  }
+                  onChange={(e) => setFormState({ ...formState, title: e.target.value })}
+                  required
+                />
+              </div>
+              <div className="form-group">
+                <label className="form-label">Description / Details</label>
+                <textarea
+                  className="form-textarea"
+                  value={formState.description || ''}
+                  onChange={(e) => setFormState({ ...formState, description: e.target.value })}
+                />
+              </div>
+              <div className="form-group">
+                <label className="form-label">Photos</label>
+                <input
+                  type="file"
+                  accept="image/*"
+                  multiple
+                  onChange={(e) => setPhotoFiles(Array.from(e.target.files || []))}
+                />
+              </div>
+              <div style={{ display: 'flex', gap: '0.6rem', justifyContent: 'flex-end' }}>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => setEditingItem(null)}
+                >
+                  Cancel
+                </button>
+                <button type="submit" className="btn btn-primary btn-sm" disabled={saving}>
+                  {saving ? 'Saving...' : 'Save Post'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
