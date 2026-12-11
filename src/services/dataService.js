@@ -188,7 +188,7 @@ export async function fetchAllSupabaseData(fallback) {
     ...sectionResults
   ] = await Promise.all([
     supabase.from('cities').select('*'),
-    supabase.from('pending_admin_changes').select('*').order('created_at', { ascending: false }),
+    supabase.from('pending_admin_changes').select('*').or('status.eq.pending,status.is.null').order('created_at', { ascending: false }),
     supabase.from('wish_requests').select('*').order('created_at', { ascending: false }),
     supabase.from('comments').select('*').order('created_at', { ascending: false }),
     supabase.from('profiles').select('*'),
