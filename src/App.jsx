@@ -717,7 +717,13 @@ export default function App() {
   };
 
   return (
-    <div>
+    <div
+      style={{
+        minHeight: '100vh',
+        backgroundColor: '#ffffff',
+        color: '#0f172a',
+      }}
+    >
       <Navbar
         cities={cities}
         selectedCityId={selectedCityId}
@@ -734,14 +740,14 @@ export default function App() {
             bottom: '1.25rem',
             right: '1.25rem',
             zIndex: 80,
-            background: '#182035',
-            border: '1px solid #f97316',
-            color: '#f8fafc',
+            background: '#ffffff',
+            border: '1px solid #ea580c',
+            color: '#0f172a',
             padding: '0.75rem 1.1rem',
             borderRadius: '12px',
             fontWeight: 700,
             fontSize: '0.88rem',
-            boxShadow: '0 12px 30px rgba(0,0,0,0.5)',
+            boxShadow: '0 8px 24px rgba(15, 23, 42, 0.12)',
           }}
         >
           {toast}
@@ -805,6 +811,7 @@ export default function App() {
           textAlign: 'center',
           color: 'var(--text-secondary)',
           fontSize: '0.85rem',
+          backgroundColor: '#ffffff',
         }}
       >
         <strong>ManaCity</strong> • {currentCity.name}, {currentCity.state} •{' '}
@@ -818,12 +825,5 @@ export default function App() {
         onNavigate={setLightboxIndex}
       />
     </div>
-    <div
-  style={{
-    minHeight: '100vh',
-    backgroundColor: '#ffffff',
-    color: '#0f172a',
-  }}
->
   );
 }
