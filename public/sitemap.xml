@@ -1,28 +1,56 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <!-- Main Portal Home -->
   <url>
     <loc>https://manacity.vardhan.shop/</loc>
+    <lastmod>2026-12-11</lastmod>
     <changefreq>daily</changefreq>
     <priority>1.0</priority>
   </url>
+
+  <!-- Chowdepalle City View -->
   <url>
     <loc>https://manacity.vardhan.shop/?city=chowdepalle</loc>
+    <lastmod>2026-12-11</lastmod>
     <changefreq>daily</changefreq>
     <priority>0.9</priority>
   </url>
+
+  <!-- Chowdepalle Local Sections &amp; Updates -->
   <url>
-    <loc>https://manacity.vardhan.shop/?city=chowdepalle&amp;tab=leaders</loc>
+    <loc>https://manacity.vardhan.shop/?city=chowdepalle&amp;section=news</loc>
+    <lastmod>2026-12-11</lastmod>
+    <changefreq>daily</changefreq>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://manacity.vardhan.shop/?city=chowdepalle&amp;section=leaders</loc>
+    <lastmod>2026-12-11</lastmod>
     <changefreq>weekly</changefreq>
-    <priority>0.8</priority>
+    <priority>0.7</priority>
   </url>
   <url>
-    <loc>https://manacity.vardhan.shop/?city=chowdepalle&amp;tab=market_rates</loc>
+    <loc>https://manacity.vardhan.shop/?city=chowdepalle&amp;section=vegetables</loc>
+    <lastmod>2026-12-11</lastmod>
     <changefreq>daily</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://manacity.vardhan.shop/?city=palamaner</loc>
+    <loc>https://manacity.vardhan.shop/?city=chowdepalle&amp;section=wishes</loc>
+    <lastmod>2026-12-11</lastmod>
     <changefreq>daily</changefreq>
-    <priority>0.8</priority>
+    <priority>0.7</priority>
+  </url>
+  <url>
+    <loc>https://manacity.vardhan.shop/?city=chowdepalle&amp;section=cinema</loc>
+    <lastmod>2026-12-11</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.7</priority>
+  </url>
+  <url>
+    <loc>https://manacity.vardhan.shop/?city=chowdepalle&amp;section=businesses</loc>
+    <lastmod>2026-12-11</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.7</priority>
   </url>
 </urlset>
