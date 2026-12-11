@@ -458,22 +458,48 @@ export default function App() {
     }
   };
 
-  const handleApproveAdminChange = (chg) => {
-    if (currentAdmin?.role !== 'super_admin') return;
-    if (chg.action === 'delete') {
-      setPosts((prev) => ({
-        ...prev,
-        [chg.section]: (prev[chg.section] || []).filter((p) => p.id !== chg.payload.id),
-      }));
-      deleteSectionPostFromDb(chg.section, chg.payload.id).catch(console.error);
-    } else {
-      applyPostDirectly(chg.section, { ...chg.payload, status: chg.payload.status || 'published' }).catch(
-        console.error
-      );
+  const handleApproveAdminChange = async (chg) => {
+    if (currentAdmin?.role !== 'super_admin' || !chg) return;
+
+    const targetSection = chg.section || 'leaders';
+    const rawPayload = chg.payload || {};
+    const resolvedId = rawPayload.id || `${targetSection}-${Date.now()}`;
+
+    try {
+      if (chg.action === 'delete') {
+        setPosts((prev) => ({
+          ...prev,
+          [targetSection]: (prev[targetSection] || []).filter((p) => p.id !== resolvedId),
+        }));
+        await deleteSectionPostFromDb(targetSection, resolvedId);
+      } else {
+        const normalizedTitle = (
+          rawPayload.title ||
+          rawPayload.name ||
+          rawPayload.vegetable_name ||
+          rawPayload.movie_name ||
+          ''
+        ).trim();
+
+        const publishedItem = {
+          ...rawPayload,
+          id: resolvedId,
+          city_id: rawPayload.city_id || selectedCityId || 'chowdepalle',
+          name: normalizedTitle || rawPayload.name || '',
+          title: normalizedTitle || rawPayload.title || '',
+          status: 'published',
+          created_at: rawPayload.created_at || new Date().toISOString(),
+        };
+
+        await applyPostDirectly(targetSection, publishedItem);
+      }
+
+      setPendingAdminChanges((prev) => prev.filter((c) => c.id !== chg.id));
+      await resolvePendingAdminChangeInDb(chg.id, 'approved');
+      showToast('Approved and updated live!');
+    } catch (err) {
+      showToast(`Approval save failed: ${err.message}`);
     }
-    setPendingAdminChanges((prev) => prev.filter((c) => c.id !== chg.id));
-    resolvePendingAdminChangeInDb(chg.id, 'approved').catch(console.error);
-    showToast('Role admin change approved and published!');
   };
 
   const handleRejectAdminChange = (id) => {
