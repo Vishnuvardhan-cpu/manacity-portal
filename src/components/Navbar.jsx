@@ -2,6 +2,7 @@ import React from 'react';
 import {
   MapPin,
   Home,
+  Users,
   Heart,
   Newspaper,
   ShoppingBasket,
@@ -15,6 +16,7 @@ import {
 
 const DEFAULT_NAV_ITEMS = [
   { id: 'home', label: 'Home', label_te: 'హోమ్', icon: Home },
+  { id: 'leaders', label: 'Political Leaders', label_te: 'రాజకీయ నాయకులు', icon: Users },
   { id: 'wishes', label: 'Wishes & Greetings', label_te: 'శుభాకాంక్షలు', icon: Heart },
   { id: 'news', label: 'Local News', label_te: 'స్థానిక వార్తలు', icon: Newspaper },
   { id: 'market_rates', label: 'Vegetable Rates', label_te: 'కూరగాయల ధరలు', icon: ShoppingBasket },
@@ -26,6 +28,7 @@ const DEFAULT_NAV_ITEMS = [
 
 const ICON_BY_ID = {
   home: Home,
+  leaders: Users,
   wishes: Heart,
   news: Newspaper,
   market_rates: ShoppingBasket,
@@ -53,6 +56,7 @@ const TELUGU_STATES = {
 
 const TELUGU_SECTIONS = {
   home: 'హోమ్',
+  leaders: 'రాజకీయ నాయకులు',
   wishes: 'శుభాకాంక్షలు',
   news: 'స్థానిక వార్తలు',
   market_rates: 'కూరగాయల ధరలు',
