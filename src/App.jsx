@@ -39,6 +39,7 @@ const DEFAULT_SECTIONS = [
 
 const TELUGU_CITY_NAMES = {
   palamaner: 'పలమనేరు',
+  chowdepalle: 'చౌడేపల్లె',
   madanapalle: 'మదనపల్లె',
   chittoor: 'చిత్తూరు',
   tirupati: 'తిరుపతి',
@@ -64,7 +65,14 @@ const TELUGU_SECTION_LABELS = {
 export function getCityDisplayName(city, lang = 'en') {
   if (!city) return '';
   if (lang === 'te') {
-    return city.name_te || TELUGU_CITY_NAMES[city.id] || city.name;
+    const keyById = (city.id || '').trim().toLowerCase();
+    const keyByName = (city.name || '').trim().toLowerCase();
+    return (
+      city.name_te ||
+      TELUGU_CITY_NAMES[keyById] ||
+      TELUGU_CITY_NAMES[keyByName] ||
+      city.name
+    );
   }
   return city.name;
 }
