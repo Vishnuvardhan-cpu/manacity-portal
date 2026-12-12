@@ -413,16 +413,19 @@ export default function AdminDashboard({
             city_id: defaultCity,
             name: '',
             title: '',
-            party: activeSection === 'leaders' ? 'YSRCP' : 'General',
+            vegetable_name: '',
+            movie_name: '',
+            today_price: '',
+            trend: 'steady',
+            timings: '',
+            phone: '',
+            sender_name: '',
+            party: activeSection === 'leaders' ? 'YSRCP' : '',
             role: activeSection === 'leaders' ? 'MPTC / Constituency Leader' : '',
             description: '',
             photo: '',
             photos: [],
             category: 'General',
-            type: 'Important Notice',
-            unit: 'kg',
-            featured: false,
-            sponsored: false,
             status: 'published',
             expiryOption: activeSection === 'leaders' ? 'never' : '1_week',
             customExpiry: '',
@@ -463,8 +466,8 @@ export default function AdminDashboard({
         city_id: formState.city_id || selectedCityId || 'chowdepalle',
         name: resolvedName,
         title: resolvedName,
-        party: formState.party || '',
-        role: formState.role || '',
+        party: activeSection === 'leaders' ? formState.party || '' : '',
+        role: activeSection === 'leaders' ? formState.role || '' : '',
         description: formState.description || '',
         photo: primaryPhoto,
         photos: mergedPhotos,
@@ -983,8 +986,8 @@ export default function AdminDashboard({
               <thead>
                 <tr>
                   <th>Photo</th>
-                  <th>Title / Leader</th>
-                  <th>Party / Role</th>
+                  <th>Title / Name</th>
+                  <th>Details</th>
                   <th>City</th>
                   <th>Status</th>
                   <th>Actions</th>
@@ -995,6 +998,21 @@ export default function AdminDashboard({
                   const displayTitle =
                     item.title || item.name || item.vegetable_name || item.movie_name;
                   const thumb = item.photo || item.photos?.[0] || item.image || item.poster;
+                  const extraDetail =
+                    activeSection === 'leaders'
+                      ? [item.party, item.role].filter(Boolean).join(' • ')
+                      : activeSection === 'market_rates'
+                      ? item.today_price
+                        ? `₹${item.today_price} / kg`
+                        : ''
+                      : activeSection === 'cinema'
+                      ? item.timings || ''
+                      : activeSection === 'businesses'
+                      ? item.phone || ''
+                      : activeSection === 'wishes'
+                      ? [item.category, item.sender_name].filter(Boolean).join(' • ')
+                      : item.category || '';
+
                   return (
                     <tr key={item.id}>
                       <td>
@@ -1017,7 +1035,7 @@ export default function AdminDashboard({
                       </td>
                       <td style={{ fontWeight: 700 }}>{displayTitle}</td>
                       <td style={{ fontSize: '0.84rem', color: 'var(--text-secondary)' }}>
-                        {[item.party, item.role].filter(Boolean).join(' • ') || '—'}
+                        {extraDetail || '—'}
                       </td>
                       <td>{resolveCityNameById(item.city_id)}</td>
                       <td>
@@ -1544,12 +1562,14 @@ export default function AdminDashboard({
         </div>
       )}
 
-      {/* ADD / EDIT POST MODAL WITH ALL OPTIONS */}
+      {/* SECTION-SPECIFIC ADD / EDIT POST MODAL */}
       {editingItem && (
         <div className="modal-backdrop" onClick={() => setEditingItem(null)}>
           <div className="modal-box" onClick={(e) => e.stopPropagation()}>
             <h3 style={{ marginBottom: '1rem' }}>
-              {editingItem.isNew ? 'Add New Post' : 'Update Post'}
+              {editingItem.isNew
+                ? `Add New Post (${sectionLabel(activeSection)})`
+                : `Update Post (${sectionLabel(activeSection)})`}
             </h3>
 
             {modalError && (
@@ -1560,7 +1580,17 @@ export default function AdminDashboard({
 
             <form onSubmit={handleSaveModal}>
               <div className="form-group">
-                <label className="form-label">Title / Name</label>
+                <label className="form-label">
+                  {activeSection === 'market_rates'
+                    ? 'Vegetable Name'
+                    : activeSection === 'cinema'
+                    ? 'Movie Name'
+                    : activeSection === 'leaders'
+                    ? 'Leader Name'
+                    : activeSection === 'businesses'
+                    ? 'Business Name'
+                    : 'Title / Name'}
+                </label>
                 <input
                   className="form-input"
                   value={
@@ -1570,35 +1600,117 @@ export default function AdminDashboard({
                     formState.movie_name ||
                     ''
                   }
-                  onChange={(e) =>
-                    setFormState({
-                      ...formState,
-                      title: e.target.value,
-                      name: e.target.value,
-                    })
-                  }
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setFormState((prev) => ({
+                      ...prev,
+                      title: val,
+                      name: val,
+                      vegetable_name: val,
+                      movie_name: val,
+                    }));
+                  }}
                   required
                 />
               </div>
 
-              <div className="form-grid" style={{ marginBottom: '0.85rem' }}>
+              {activeSection === 'leaders' && (
+                <div className="form-grid" style={{ marginBottom: '0.85rem' }}>
+                  <div className="form-group">
+                    <label className="form-label">Party (e.g., YSRCP, TDP)</label>
+                    <input
+                      className="form-input"
+                      value={formState.party || ''}
+                      onChange={(e) => setFormState({ ...formState, party: e.target.value })}
+                    />
+                  </div>
+                  <div className="form-group">
+                    <label className="form-label">Role / Constituency</label>
+                    <input
+                      className="form-input"
+                      value={formState.role || ''}
+                      onChange={(e) => setFormState({ ...formState, role: e.target.value })}
+                    />
+                  </div>
+                </div>
+              )}
+
+              {activeSection === 'market_rates' && (
+                <div className="form-grid" style={{ marginBottom: '0.85rem' }}>
+                  <div className="form-group">
+                    <label className="form-label">Today Price (₹ per kg)</label>
+                    <input
+                      className="form-input"
+                      value={formState.today_price || ''}
+                      onChange={(e) =>
+                        setFormState({ ...formState, today_price: e.target.value })
+                      }
+                    />
+                  </div>
+                  <div className="form-group">
+                    <label className="form-label">Price Trend</label>
+                    <select
+                      className="form-select"
+                      value={formState.trend || 'steady'}
+                      onChange={(e) => setFormState({ ...formState, trend: e.target.value })}
+                    >
+                      <option value="steady">Steady</option>
+                      <option value="up">Up</option>
+                      <option value="down">Down</option>
+                    </select>
+                  </div>
+                </div>
+              )}
+
+              {activeSection === 'cinema' && (
                 <div className="form-group">
-                  <label className="form-label">Party (e.g., YSRCP, TDP)</label>
+                  <label className="form-label">Show Timings / Theatre</label>
                   <input
                     className="form-input"
-                    value={formState.party || ''}
-                    onChange={(e) => setFormState({ ...formState, party: e.target.value })}
+                    value={formState.timings || ''}
+                    onChange={(e) => setFormState({ ...formState, timings: e.target.value })}
                   />
                 </div>
+              )}
+
+              {activeSection === 'businesses' && (
                 <div className="form-group">
-                  <label className="form-label">Role / Constituency</label>
+                  <label className="form-label">Phone / Contact</label>
                   <input
                     className="form-input"
-                    value={formState.role || ''}
-                    onChange={(e) => setFormState({ ...formState, role: e.target.value })}
+                    value={formState.phone || ''}
+                    onChange={(e) => setFormState({ ...formState, phone: e.target.value })}
                   />
                 </div>
-              </div>
+              )}
+
+              {activeSection === 'wishes' && (
+                <div className="form-grid" style={{ marginBottom: '0.85rem' }}>
+                  <div className="form-group">
+                    <label className="form-label">Occasion / Category</label>
+                    <select
+                      className="form-select"
+                      value={formState.category || 'Birthday'}
+                      onChange={(e) => setFormState({ ...formState, category: e.target.value })}
+                    >
+                      <option value="Birthday">Birthday</option>
+                      <option value="Wedding">Wedding</option>
+                      <option value="Festival">Festival</option>
+                      <option value="Congratulation">Congratulation</option>
+                    </select>
+                  </div>
+                  <div className="form-group">
+                    <label className="form-label">Sender Name</label>
+                    <input
+                      className="form-input"
+                      value={formState.sender_name || ''}
+                      onChange={(e) =>
+                        setFormState({ ...formState, sender_name: e.target.value })
+                      }
+                    />
+                  </div>
+                </div>
+              )}
 
               <div className="form-grid" style={{ marginBottom: '0.85rem' }}>
                 <div className="form-group">
