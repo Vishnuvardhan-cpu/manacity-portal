@@ -23,10 +23,7 @@ import {
   insertCityToDb,
   updateCityInDb,
 } from './services/dataService';
-import {
-  buildSuperAdminWhatsAppUrl,
-  notifySuperAdminWhatsApp,
-} from './services/whatsappNotify';
+import { notifySuperAdminWhatsApp } from './services/whatsappNotify';
 import { supabase, isSupabaseConfigured } from './services/supabaseClient';
 
 const AdminDashboard = lazy(() => import('./admin/AdminDashboard'));
@@ -231,18 +228,42 @@ export default function App() {
   const [admins, setAdmins] = useState(INITIAL_ADMINS);
   const [currentAdmin, setCurrentAdmin] = useState(null);
   const [toast, setToast] = useState('');
-  const [whatsAppLink, setWhatsAppLink] = useState('');
+
+  // Automatic in-page notifications when a comment or section-admin post is submitted
+  const [notifications, setNotifications] = useState([]);
+  const [notifDrawerOpen, setNotifDrawerOpen] = useState(false);
 
   const [lightboxPhotos, setLightboxPhotos] = useState([]);
   const [lightboxIndex, setLightboxIndex] = useState(0);
 
-  const showToast = useCallback((msg, waUrl = '') => {
+  const showToast = useCallback((msg) => {
     setToast(msg);
-    if (waUrl) setWhatsAppLink(waUrl);
     setTimeout(() => {
       setToast('');
-    }, 6000);
+    }, 5000);
   }, []);
+
+  const pushPageNotification = useCallback(
+    ({ title, detail, cityId = 'chowdepalle', section = '', targetTab = 'admin' }) => {
+      const entry = {
+        id: `notif-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        title,
+        detail,
+        cityId: String(cityId || 'chowdepalle').toLowerCase(),
+        section,
+        targetTab,
+        read: false,
+        createdAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      };
+      setNotifications((prev) => [entry, ...prev].slice(0, 30));
+    },
+    []
+  );
+
+  const unreadCount = useMemo(
+    () => notifications.filter((n) => !n.read).length,
+    [notifications]
+  );
 
   const syncUrlQuery = useCallback((nextCityId, nextTab, nextLang, replace = false) => {
     if (typeof window === 'undefined') return;
@@ -400,6 +421,75 @@ export default function App() {
       active = false;
     };
   }, []);
+
+  // Supabase Realtime listeners for new comments and section-admin submissions
+  useEffect(() => {
+    if (!isSupabaseConfigured || !supabase) return;
+
+    const channel = supabase
+      .channel('manacity-realtime-submissions')
+      .on(
+        'postgres_changes',
+        { event: 'INSERT', schema: 'public', table: 'comments' },
+        (payload) => {
+          const newRow = payload?.new;
+          if (!newRow?.id) return;
+
+          setComments((prev) => {
+            if (prev.some((c) => String(c.id) === String(newRow.id))) return prev;
+            return [newRow, ...prev];
+          });
+
+          if (newRow.status === 'pending' || !newRow.status) {
+            const targetSec = newRow.section || 'news';
+            const targetCity = (newRow.city_id || 'chowdepalle').toLowerCase();
+            pushPageNotification({
+              title: `New Comment Pending Approval (${targetSec})`,
+              detail: `${newRow.author_name || 'Visitor'}: "${newRow.message || ''}" (${targetCity})`,
+              cityId: targetCity,
+              section: targetSec,
+              targetTab: 'admin',
+            });
+          }
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: 'INSERT', schema: 'public', table: 'pending_admin_changes' },
+        (payload) => {
+          const newChg = payload?.new;
+          if (!newChg?.id) return;
+
+          setPendingAdminChanges((prev) => {
+            if (prev.some((c) => String(c.id) === String(newChg.id))) return prev;
+            return [newChg, ...prev];
+          });
+
+          const targetSec = newChg.section || 'leaders';
+          const targetCity = (newChg.city_id || newChg.payload?.city_id || 'chowdepalle').toLowerCase();
+          const submitter = newChg.submitted_by_name || 'Section Admin';
+          const itemLabel =
+            newChg.payload?.title ||
+            newChg.payload?.name ||
+            newChg.payload?.vegetable_name ||
+            newChg.payload?.movie_name ||
+            targetSec;
+
+          pushPageNotification({
+            title: `New Section Admin ${(newChg.action || 'update').toUpperCase()} (${targetSec})`,
+            detail: `${submitter} submitted "${itemLabel}" in ${targetCity}.`,
+            cityId: targetCity,
+            section: targetSec,
+            targetTab: 'admin',
+          });
+        }
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel).catch(() => {});
+    };
+  }, [pushPageNotification]);
 
   useEffect(() => {
     if (!isSupabaseConfigured || !supabase) return;
@@ -599,19 +689,22 @@ export default function App() {
         created_at: new Date().toISOString(),
       };
       setPendingAdminChanges((prev) => [changeObj, ...prev]);
+
       const label =
         itemWithCity.title ||
         itemWithCity.name ||
         itemWithCity.vegetable_name ||
         itemWithCity.movie_name ||
         section;
-      const waUrl = buildSuperAdminWhatsAppUrl({
-        requestType: `Section Admin ${action.toUpperCase()}`,
+
+      pushPageNotification({
+        title: `New Section Admin ${action.toUpperCase()} (${section})`,
+        detail: `${changeObj.submitted_by_name} submitted "${label}" in ${targetCityId}.`,
         cityId: targetCityId,
         section,
-        submittedBy: changeObj.submitted_by_name,
-        summary: `${label} (${section})`,
+        targetTab: 'admin',
       });
+
       try {
         await insertPendingAdminChangeToDb(changeObj);
         notifySuperAdminWhatsApp({
@@ -622,10 +715,7 @@ export default function App() {
           summary: `${label} (${section})`,
           referenceId: changeObj.id,
         }).catch(() => {});
-        showToast(
-          `Sent (${targetCityId}) to Super Admin for approval.`,
-          waUrl
-        );
+        showToast(`Sent (${targetCityId}) to Super Admin for approval.`);
       } catch (err) {
         showToast(`DB sync warning: ${err.message}`);
         throw err;
@@ -730,13 +820,15 @@ export default function App() {
         created_at: new Date().toISOString(),
       };
       setPendingAdminChanges((prev) => [changeObj, ...prev]);
-      const waUrl = buildSuperAdminWhatsAppUrl({
-        requestType: 'Section Admin DELETE',
+
+      pushPageNotification({
+        title: `New Section Admin DELETE (${section})`,
+        detail: `${changeObj.submitted_by_name} requested delete for "${changeObj.payload.title}" in ${targetCityId}.`,
         cityId: targetCityId,
         section,
-        submittedBy: changeObj.submitted_by_name,
-        summary: changeObj.payload.title,
+        targetTab: 'admin',
       });
+
       try {
         await insertPendingAdminChangeToDb(changeObj);
         notifySuperAdminWhatsApp({
@@ -747,10 +839,7 @@ export default function App() {
           summary: changeObj.payload.title,
           referenceId: changeObj.id,
         }).catch(() => {});
-        showToast(
-          'Delete request sent to Super Admin for approval.',
-          waUrl
-        );
+        showToast('Delete request sent to Super Admin for approval.');
       } catch (err) {
         showToast(`DB sync warning: ${err.message}`);
       }
@@ -885,13 +974,6 @@ export default function App() {
       created_at: new Date().toISOString(),
     };
     setWishRequests((prev) => [wishObj, ...prev]);
-    const waUrl = buildSuperAdminWhatsAppUrl({
-      requestType: 'Wish & Payment Approval',
-      cityId: targetCity,
-      section: 'wishes',
-      submittedBy: wishObj.sender_name || 'Visitor',
-      summary: `${wishObj.title || 'Wish'} (${wishObj.category || 'Wish'})`,
-    });
     await insertWishRequestToDb(wishObj);
     notifySuperAdminWhatsApp({
       requestType: 'Wish & Payment Approval',
@@ -902,8 +984,7 @@ export default function App() {
       referenceId: wishObj.id,
     }).catch(() => {});
     showToast(
-      'Successfully submitted! You will get a response in a few minutes once verified.',
-      waUrl
+      'Successfully submitted! You will get a response in a few minutes once verified.'
     );
   };
 
@@ -980,15 +1061,16 @@ export default function App() {
       created_at: new Date().toISOString(),
     };
 
-    const waUrl = buildSuperAdminWhatsAppUrl({
-      requestType: 'Comment Approval',
+    setComments((prev) => [cmtObj, ...prev]);
+
+    pushPageNotification({
+      title: `New Comment Pending Approval (${targetSection})`,
+      detail: `${cleanName}: "${cleanMsg}" (${targetCity})`,
       cityId: targetCity,
       section: targetSection,
-      submittedBy: cleanName,
-      summary: `${cleanName}: "${cleanMsg}"`,
+      targetTab: 'admin',
     });
 
-    setComments((prev) => [cmtObj, ...prev]);
     insertCommentToDb(cmtObj).catch(console.error);
     notifySuperAdminWhatsApp({
       requestType: 'Comment Approval',
@@ -998,7 +1080,7 @@ export default function App() {
       summary: `${cleanName}: "${cleanMsg}"`,
       referenceId: cmtObj.id,
     }).catch(() => {});
-    showToast('Comment submitted for approval.', waUrl);
+    showToast('Comment submitted for approval.');
   };
 
   const handleApproveComment = (id) => {
@@ -1208,6 +1290,99 @@ export default function App() {
         getSectionDisplayName={(sec) => getSectionDisplayName(sec, lang)}
       />
 
+      <div
+        style={{
+          position: 'fixed',
+          bottom: '1.25rem',
+          left: '1.25rem',
+          zIndex: 85,
+        }}
+      >
+        <button
+          type="button"
+          className="btn btn-secondary btn-sm"
+          onClick={() => setNotifDrawerOpen((o) => !o)}
+          style={{
+            boxShadow: '0 6px 18px rgba(15, 23, 42, 0.12)',
+            backgroundColor: '#ffffff',
+          }}
+        >
+          Alerts ({unreadCount})
+        </button>
+
+        {notifDrawerOpen && (
+          <div
+            style={{
+              marginTop: '0.5rem',
+              width: '320px',
+              maxHeight: '320px',
+              overflowY: 'auto',
+              background: '#ffffff',
+              border: '1px solid var(--border-color)',
+              borderRadius: '12px',
+              padding: '0.75rem',
+              boxShadow: '0 10px 28px rgba(15, 23, 42, 0.16)',
+            }}
+          >
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                marginBottom: '0.5rem',
+              }}
+            >
+              <strong style={{ fontSize: '0.88rem' }}>Submission Alerts</strong>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() =>
+                  setNotifications((prev) => prev.map((n) => ({ ...n, read: true })))
+                }
+              >
+                Mark read
+              </button>
+            </div>
+
+            {notifications.length === 0 ? (
+              <p style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
+                New comments and section-admin post submissions appear here automatically.
+              </p>
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
+                {notifications.map((n) => (
+                  <div
+                    key={n.id}
+                    onClick={() => {
+                      setNotifications((prev) =>
+                        prev.map((item) => (item.id === n.id ? { ...item, read: true } : item))
+                      );
+                      handleSelectTab(n.targetTab || 'admin');
+                      setNotifDrawerOpen(false);
+                    }}
+                    style={{
+                      padding: '0.55rem 0.65rem',
+                      borderRadius: '8px',
+                      cursor: 'pointer',
+                      backgroundColor: n.read ? '#f8fafc' : '#fff7ed',
+                      border: '1px solid var(--border-color)',
+                    }}
+                  >
+                    <div style={{ fontSize: '0.8rem', fontWeight: 700 }}>{n.title}</div>
+                    <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
+                      {n.detail}
+                    </div>
+                    <div style={{ fontSize: '0.72rem', color: '#64748b', marginTop: '0.2rem' }}>
+                      {n.createdAt} • Click to open Admin
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
       {toast && (
         <div
           style={{
@@ -1225,19 +1400,7 @@ export default function App() {
             boxShadow: '0 8px 24px rgba(15, 23, 42, 0.12)',
           }}
         >
-          <div>{toast}</div>
-          {whatsAppLink && (
-            <div style={{ marginTop: '0.35rem' }}>
-              <a
-                href={whatsAppLink}
-                target="_blank"
-                rel="noopener noreferrer"
-                style={{ color: '#16a34a', textDecoration: 'underline', fontSize: '0.8rem' }}
-              >
-                Open WhatsApp Notification
-              </a>
-            </div>
-          )}
+          {toast}
         </div>
       )}
 
