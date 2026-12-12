@@ -229,10 +229,22 @@ export async function resolveWishRequestInDb(id, status) {
   if (error) throw new Error(error.message);
 }
 
-export async function insertCommentToDb(cmtObj) {
+export async function insertCommentToDb(commentObj) {
   if (!isSupabaseConfigured || !supabase) return;
-  const { error } = await supabase.from('comments').insert(cmtObj);
-  if (error) throw new Error(error.message);
+  const { error } = await supabase.from('comments').insert({
+    ...commentObj,
+    status: 'pending',
+  });
+  if (error) throw error;
+}
+
+export async function updateCommentStatusInDb(id, status) {
+  if (!isSupabaseConfigured || !supabase) return;
+  const { error } = await supabase
+    .from('comments')
+    .update({ status })
+    .eq('id', id);
+  if (error) throw error;
 }
 
 export async function updateCommentStatusInDb(id, status) {
