@@ -3,12 +3,6 @@ import {
   Heart,
   Newspaper,
   ShoppingBasket,
-  Film,
-  Store,
-  Megaphone,
-  Bell,
-  Users,
-  Sparkles,
   Phone,
   MapPin,
   Calendar,
@@ -19,6 +13,8 @@ import {
   TrendingDown,
   Minus,
   Layers,
+  Users,
+  Sparkles,
 } from 'lucide-react';
 
 const DEFAULT_HERO_PHOTO =
@@ -59,6 +55,10 @@ const COPY = {
     contactLabel: 'Phone / WhatsApp',
     scannerLabel: 'Upload Payment Scanner Screenshot',
     submitWish: 'Submit Wish Request',
+    submittingWish: 'Submitting...',
+    wishSuccessTitle: 'Successfully Submitted!',
+    wishSuccessMessage:
+      'Your wish request has been received. You will get a response in a few minutes after verification.',
     whatsappShare: 'Share on WhatsApp',
     close: 'Close',
     commentsHeading: 'Community Comments',
@@ -86,12 +86,25 @@ const COPY = {
     contactLabel: 'ఫోన్ / WhatsApp',
     scannerLabel: 'పేమెంట్ స్కానర్ స్క్రీన్‌షాట్ అప్‌లోడ్ చేయండి',
     submitWish: 'రిక్వెస్ట్ పంపండి',
+    submittingWish: 'పంపుతోంది...',
+    wishSuccessTitle: 'విజయవంతంగా సమర్పించబడింది!',
+    wishSuccessMessage:
+      'మీ శుభాకాంక్ష రిక్వెస్ట్ అందింది. పరిశీలన తర్వాత కొన్ని నిమిషాల్లో మీకు స్పందన అందుతుంది.',
     whatsappShare: 'WhatsApp లో పంపండి',
     close: 'మూసివేయండి',
     commentsHeading: 'కమ్యూనిటీ కామెంట్స్',
     commentPlaceholder: 'అడ్మిన్ ఆమోదం కోసం కామెంట్ రాయండి...',
     postComment: 'కామెంట్ పంపండి',
   },
+};
+
+const EMPTY_WISH_FORM = {
+  category: 'Birthday',
+  title: '',
+  description: '',
+  sender_name: '',
+  contact: '',
+  payment_screenshot: '',
 };
 
 function TrendBadge({ trend }) {
@@ -151,20 +164,11 @@ export default function PublicSections({
   };
 
   const [wishModalOpen, setWishModalOpen] = useState(false);
-  const [wishForm, setWishForm] = useState({
-    category: 'Birthday',
-    title: '',
-    description: '',
-    sender_name: '',
-    contact: '',
-    payment_screenshot: '',
-  });
+  const [wishForm, setWishForm] = useState(EMPTY_WISH_FORM);
+  const [submittingWish, setSubmittingWish] = useState(false);
   const [wishSubmitted, setWishSubmitted] = useState(false);
 
-  const [commentForm, setCommentForm] = useState({
-    author_name: '',
-    message: '',
-  });
+  const [commentForm, setCommentForm] = useState({ author_name: '', message: '' });
   const [commentSubmitted, setCommentSubmitted] = useState(false);
 
   const leaders = posts.leaders || [];
@@ -180,6 +184,19 @@ export default function PublicSections({
     (c) => c.status === 'approved' && (!c.section || c.section === activeTab)
   );
 
+  const openWishModal = () => {
+    setWishSubmitted(false);
+    setSubmittingWish(false);
+    setWishModalOpen(true);
+  };
+
+  const closeWishModal = () => {
+    setWishSubmitted(false);
+    setSubmittingWish(false);
+    setWishForm(EMPTY_WISH_FORM);
+    setWishModalOpen(false);
+  };
+
   const handleScannerFileChange = (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -192,24 +209,21 @@ export default function PublicSections({
 
   const handleWishSubmit = async (e) => {
     e.preventDefault();
-    await onSubmitWishRequest?.({
-      ...wishForm,
-      city_id: city?.id || 'chowdepalle',
-      status: 'pending_payment_verification',
-    });
-    setWishSubmitted(true);
-    setTimeout(() => {
-      setWishSubmitted(false);
-      setWishModalOpen(false);
-      setWishForm({
-        category: 'Birthday',
-        title: '',
-        description: '',
-        sender_name: '',
-        contact: '',
-        payment_screenshot: '',
+    if (submittingWish) return;
+    setSubmittingWish(true);
+    try {
+      await onSubmitWishRequest?.({
+        ...wishForm,
+        city_id: (city?.id || 'chowdepalle').toLowerCase(),
+        status: 'pending_payment_verification',
       });
-    }, 1500);
+      setWishForm(EMPTY_WISH_FORM);
+      setWishSubmitted(true);
+    } catch (err) {
+      alert(err?.message || 'Failed to submit wish request.');
+    } finally {
+      setSubmittingWish(false);
+    }
   };
 
   const handleCommentSubmit = (e) => {
@@ -217,7 +231,7 @@ export default function PublicSections({
     if (!commentForm.author_name.trim() || !commentForm.message.trim()) return;
     onAddComment?.({
       section: activeTab,
-      city_id: city?.id || 'chowdepalle',
+      city_id: (city?.id || 'chowdepalle').toLowerCase(),
       author_name: commentForm.author_name.trim(),
       message: commentForm.message.trim(),
     });
@@ -253,7 +267,15 @@ export default function PublicSections({
                 onClick={() => onOpenLightbox?.(photos, 0)}
               />
             )}
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                gap: '0.5rem',
+                flexWrap: 'wrap',
+              }}
+            >
               <span className="badge badge-orange">{leader.party || 'Leader'}</span>
               {leader.role && (
                 <span style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', fontWeight: 600 }}>
@@ -273,7 +295,6 @@ export default function PublicSections({
 
   return (
     <section>
-      {/* HOME PAGE WITH CHOWDEPALLE HERO PHOTO & ABOUT WRITE-UP */}
       {activeTab === 'home' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '1.75rem' }}>
           <div
@@ -315,7 +336,12 @@ export default function PublicSections({
             >
               <span
                 className="badge badge-orange"
-                style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', marginBottom: '0.65rem' }}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '0.35rem',
+                  marginBottom: '0.65rem',
+                }}
               >
                 <Sparkles size={14} /> {t.badge}
               </span>
@@ -333,7 +359,7 @@ export default function PublicSections({
               </p>
 
               <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
-                <button className="btn btn-primary" onClick={() => setWishModalOpen(true)}>
+                <button className="btn btn-primary" onClick={openWishModal}>
                   <Heart size={16} /> {t.sendWish}
                 </button>
                 <button className="btn btn-secondary" onClick={() => onNavigate?.('market_rates')}>
@@ -346,7 +372,6 @@ export default function PublicSections({
             </div>
           </div>
 
-          {/* ABOUT CHOWDEPALLE */}
           <div className="card" style={{ gap: '0.65rem' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
               <MapPin size={19} color="#ea580c" />
@@ -357,7 +382,6 @@ export default function PublicSections({
             </p>
           </div>
 
-          {/* POLITICAL LEADERS PREVIEW ON HOME */}
           <div>
             <div
               style={{
@@ -380,7 +404,6 @@ export default function PublicSections({
             {renderLeaderCards(leaders)}
           </div>
 
-          {/* LATEST NEWS & WISHES SNAPSHOT */}
           <div className="grid-2">
             <div className="card">
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
@@ -427,7 +450,6 @@ export default function PublicSections({
         </div>
       )}
 
-      {/* POLITICAL LEADERS SECTION */}
       {activeTab === 'leaders' && (
         <div>
           <div style={{ marginBottom: '1.1rem' }}>
@@ -438,12 +460,20 @@ export default function PublicSections({
         </div>
       )}
 
-      {/* WISHES SECTION */}
       {activeTab === 'wishes' && (
         <div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem', marginBottom: '1rem' }}>
+          <div
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              flexWrap: 'wrap',
+              gap: '0.75rem',
+              marginBottom: '1rem',
+            }}
+          >
             <h2>{sectionTitle('wishes', 'Wishes & Greetings')}</h2>
-            <button className="btn btn-primary btn-sm" onClick={() => setWishModalOpen(true)}>
+            <button className="btn btn-primary btn-sm" onClick={openWishModal}>
               <Heart size={15} /> {t.sendWish}
             </button>
           </div>
@@ -462,7 +492,6 @@ export default function PublicSections({
         </div>
       )}
 
-      {/* LOCAL NEWS SECTION */}
       {activeTab === 'news' && (
         <div>
           <h2 style={{ marginBottom: '1rem' }}>{sectionTitle('news', 'Local News')}</h2>
@@ -484,7 +513,6 @@ export default function PublicSections({
         </div>
       )}
 
-      {/* VEGETABLE RATES SECTION */}
       {activeTab === 'market_rates' && (
         <div>
           <h2 style={{ marginBottom: '1rem' }}>{sectionTitle('market_rates', 'Vegetable Rates')}</h2>
@@ -501,8 +529,12 @@ export default function PublicSections({
                 {marketRates.map((row) => (
                   <tr key={row.id}>
                     <td style={{ fontWeight: 700 }}>{row.vegetable_name || row.title}</td>
-                    <td>₹{row.today_price || row.price || '-'} / {row.unit || 'kg'}</td>
-                    <td><TrendBadge trend={row.trend} /></td>
+                    <td>
+                      ₹{row.today_price || row.price || '-'} / {row.unit || 'kg'}
+                    </td>
+                    <td>
+                      <TrendBadge trend={row.trend} />
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -511,7 +543,6 @@ export default function PublicSections({
         </div>
       )}
 
-      {/* CINEMA SECTION */}
       {activeTab === 'cinema' && (
         <div>
           <h2 style={{ marginBottom: '1rem' }}>{sectionTitle('cinema', 'Cinema')}</h2>
@@ -529,7 +560,6 @@ export default function PublicSections({
         </div>
       )}
 
-      {/* BUSINESSES SECTION */}
       {activeTab === 'businesses' && (
         <div>
           <h2 style={{ marginBottom: '1rem' }}>{sectionTitle('businesses', 'Businesses')}</h2>
@@ -549,7 +579,6 @@ export default function PublicSections({
         </div>
       )}
 
-      {/* PROMOTIONS SECTION */}
       {activeTab === 'promotions' && (
         <div>
           <h2 style={{ marginBottom: '1rem' }}>{sectionTitle('promotions', 'Promotions')}</h2>
@@ -564,7 +593,6 @@ export default function PublicSections({
         </div>
       )}
 
-      {/* NOTICES SECTION */}
       {activeTab === 'notices' && (
         <div>
           <h2 style={{ marginBottom: '1rem' }}>{sectionTitle('notices', 'Notices & Events')}</h2>
@@ -582,7 +610,6 @@ export default function PublicSections({
         </div>
       )}
 
-      {/* DYNAMIC / CUSTOM ADMIN SECTIONS */}
       {![
         'home',
         'leaders',
@@ -610,7 +637,6 @@ export default function PublicSections({
         </div>
       )}
 
-      {/* COMMENTS BLOCK ON SECTION TABS */}
       {activeTab !== 'home' && (
         <div className="form-card" style={{ marginTop: '2rem' }}>
           <h3 style={{ marginBottom: '0.75rem' }}>{t.commentsHeading}</h3>
@@ -665,17 +691,24 @@ export default function PublicSections({
         </div>
       )}
 
-      {/* SEND WISH MODAL (WHATSAPP & SCANNER) */}
       {wishModalOpen && (
-        <div className="modal-backdrop" onClick={() => setWishModalOpen(false)}>
+        <div className="modal-backdrop" onClick={closeWishModal}>
           <div className="modal-box" onClick={(e) => e.stopPropagation()}>
             <h3 style={{ marginBottom: '0.9rem' }}>{t.sendWishModalTitle}</h3>
 
             {wishSubmitted ? (
-              <div className="alert alert-success">
-                {lang === 'te'
-                  ? 'మీ శుభాకాంక్ష రిక్వెస్ట్ పంపబడింది!'
-                  : 'Wish request submitted for verification!'}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+                <div className="alert alert-success">
+                  <strong>{t.wishSuccessTitle}</strong>
+                  <p style={{ marginTop: '0.35rem', fontSize: '0.9rem' }}>
+                    {t.wishSuccessMessage}
+                  </p>
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                  <button type="button" className="btn btn-primary btn-sm" onClick={closeWishModal}>
+                    {t.close}
+                  </button>
+                </div>
               </div>
             ) : (
               <form onSubmit={handleWishSubmit}>
@@ -749,12 +782,13 @@ export default function PublicSections({
                     <button
                       type="button"
                       className="btn btn-secondary btn-sm"
-                      onClick={() => setWishModalOpen(false)}
+                      disabled={submittingWish}
+                      onClick={closeWishModal}
                     >
                       {t.close}
                     </button>
-                    <button type="submit" className="btn btn-primary btn-sm">
-                      {t.submitWish}
+                    <button type="submit" className="btn btn-primary btn-sm" disabled={submittingWish}>
+                      {submittingWish ? t.submittingWish : t.submitWish}
                     </button>
                   </div>
                 </div>
