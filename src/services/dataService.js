@@ -254,6 +254,3 @@ export async function updateCityInDb(cityId, updates) {
     .eq('id', cityId);
   if (error) throw new Error(error.message);
 }
-```[cite: 10]
-
-If you want the full file code for **`src/admin/AdminDashboard.jsx`** or **`src/pages/PublicSections.jsx`** as well, let me know which one you'd like next.
