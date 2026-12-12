@@ -147,7 +147,12 @@ export async function fetchAllSupabaseData(fallback) {
       !pendingRes.error && Array.isArray(pendingRes.data) ? pendingRes.data : [],
     wishRequests:
       !wishReqRes.error && Array.isArray(wishReqRes.data)
-        ? wishReqRes.data.filter((w) => !w.status || w.status === 'pending' || w.status === 'pending_payment_verification')
+        ? wishReqRes.data.filter(
+            (w) =>
+              !w.status ||
+              w.status === 'pending' ||
+              w.status === 'pending_payment_verification'
+          )
         : [],
     comments:
       !commentsRes.error && Array.isArray(commentsRes.data) ? commentsRes.data : [],
@@ -249,3 +254,6 @@ export async function updateCityInDb(cityId, updates) {
     .eq('id', cityId);
   if (error) throw new Error(error.message);
 }
+```[cite: 10]
+
+If you want the full file code for **`src/admin/AdminDashboard.jsx`** or **`src/pages/PublicSections.jsx`** as well, let me know which one you'd like next.
