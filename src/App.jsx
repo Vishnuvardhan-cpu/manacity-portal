@@ -83,6 +83,43 @@ const TELUGU_SECTION_LABELS = {
   notices: 'నోటీసులు & ఈవెంట్స్',
 };
 
+function normalizePhotosList(rawPhotos, fallbackPhoto = '') {
+  let list = [];
+  if (Array.isArray(rawPhotos)) {
+    list = rawPhotos;
+  } else if (typeof rawPhotos === 'string' && rawPhotos.trim()) {
+    const trimmed = rawPhotos.trim();
+    if (trimmed.startsWith('[')) {
+      try {
+        const parsed = JSON.parse(trimmed);
+        if (Array.isArray(parsed)) list = parsed;
+      } catch {
+        list = [trimmed];
+      }
+    } else {
+      list = [trimmed];
+    }
+  }
+  const cleaned = list
+    .map((p) => (typeof p === 'string' ? p.trim() : p?.url || p?.src || ''))
+    .filter(Boolean);
+  if (cleaned.length === 0 && typeof fallbackPhoto === 'string' && fallbackPhoto.trim()) {
+    cleaned.push(fallbackPhoto.trim());
+  }
+  return cleaned;
+}
+
+function normalizePostItem(item) {
+  if (!item || typeof item !== 'object') return item;
+  const normalizedPhotos = normalizePhotosList(item.photos, item.photo || item.image || item.poster || '');
+  return {
+    ...item,
+    city_id: (item.city_id || 'chowdepalle').trim().toLowerCase(),
+    photos: normalizedPhotos,
+    photo: item.photo || normalizedPhotos[0] || '',
+  };
+}
+
 function getInitialUrlParams() {
   if (typeof window === 'undefined') {
     return { city: 'chowdepalle', tab: 'home', lang: 'en' };
@@ -264,9 +301,18 @@ export default function App() {
       .then((remote) => {
         if (!active || !remote) return;
         setCities(remote.cities);
-        setPosts(remote.posts || {});
+        const normalizedPosts = {};
+        Object.entries(remote.posts || {}).forEach(([secKey, items]) => {
+          normalizedPosts[secKey] = Array.isArray(items) ? items.map(normalizePostItem) : [];
+        });
+        setPosts(normalizedPosts);
         setPendingAdminChanges(remote.pendingAdminChanges || []);
-        setWishRequests(remote.wishRequests || []);
+        setWishRequests(
+          (remote.wishRequests || []).map((w) => ({
+            ...w,
+            photos: normalizePhotosList(w.photos, w.photo),
+          }))
+        );
         setComments(remote.comments || []);
         if (Array.isArray(remote.profiles) && remote.profiles.length > 0) {
           setAdmins(
@@ -373,7 +419,7 @@ export default function App() {
               new Date(item.expires_at).getTime() <= now
             ) {
               changed = true;
-              const archivedItem = { ...item, status: 'archived' };
+              const archivedItem = normalizePostItem({ ...item, status: 'archived' });
               upsertSectionPostToDb(section, archivedItem).catch(console.error);
               return archivedItem;
             }
@@ -435,15 +481,17 @@ export default function App() {
 
   const publicCityPosts = useMemo(() => {
     const now = Date.now();
-    const activeCityId = currentCity?.id || selectedCityId;
+    const activeCityId = (currentCity?.id || selectedCityId || 'chowdepalle').toLowerCase();
 
     const filterForCity = (arr) =>
-      (arr || []).filter(
-        (item) =>
-          item.city_id === activeCityId &&
-          item.status === 'published' &&
-          (!item.expires_at || new Date(item.expires_at).getTime() > now)
-      );
+      (arr || [])
+        .map(normalizePostItem)
+        .filter(
+          (item) =>
+            (item.city_id || 'chowdepalle').toLowerCase() === activeCityId &&
+            (!item.status || item.status === 'published') &&
+            (!item.expires_at || new Date(item.expires_at).getTime() > now)
+        );
 
     const result = {};
     sections.forEach((sec) => {
@@ -468,16 +516,19 @@ export default function App() {
   };
 
   const applyPostDirectly = async (section, item) => {
+    const normalized = normalizePostItem(item);
     setPosts((prev) => {
       const list = prev[section] || [];
-      const exists = list.some((p) => p.id === item.id);
+      const exists = list.some((p) => p.id === normalized.id);
       return {
         ...prev,
-        [section]: exists ? list.map((p) => (p.id === item.id ? item : p)) : [item, ...list],
+        [section]: exists
+          ? list.map((p) => (p.id === normalized.id ? normalized : p))
+          : [normalized, ...list],
       };
     });
     try {
-      await upsertSectionPostToDb(section, item);
+      await upsertSectionPostToDb(section, normalized);
     } catch (err) {
       showToast(`DB save error (${section}): ${err.message}`);
       throw err;
@@ -485,8 +536,13 @@ export default function App() {
   };
 
   const handleProposeOrSavePost = async (section, item, action = 'update') => {
-    const targetCityId = item?.city_id || currentCity?.id || selectedCityId || 'chowdepalle';
-    const itemWithCity = { ...item, city_id: targetCityId };
+    const targetCityId = (
+      item?.city_id ||
+      currentCity?.id ||
+      selectedCityId ||
+      'chowdepalle'
+    ).toLowerCase();
+    const itemWithCity = normalizePostItem({ ...item, city_id: targetCityId });
 
     if (currentAdmin?.role === 'super_admin') {
       await applyPostDirectly(section, itemWithCity);
@@ -519,8 +575,13 @@ export default function App() {
     const targetSection = chg.section || 'leaders';
     const rawPayload = chg.payload || {};
     const resolvedId = rawPayload.id || `${targetSection}-${Date.now()}`;
-    const resolvedCityId =
-      chg.city_id || rawPayload.city_id || currentCity?.id || selectedCityId || 'chowdepalle';
+    const resolvedCityId = (
+      chg.city_id ||
+      rawPayload.city_id ||
+      currentCity?.id ||
+      selectedCityId ||
+      'chowdepalle'
+    ).toLowerCase();
 
     try {
       if (chg.action === 'delete') {
@@ -538,7 +599,7 @@ export default function App() {
           ''
         ).trim();
 
-        const publishedItem = {
+        const publishedItem = normalizePostItem({
           ...rawPayload,
           id: resolvedId,
           city_id: resolvedCityId,
@@ -546,7 +607,7 @@ export default function App() {
           title: normalizedTitle || rawPayload.title || '',
           status: 'published',
           created_at: rawPayload.created_at || chg.created_at || new Date().toISOString(),
-        };
+        });
 
         await applyPostDirectly(targetSection, publishedItem);
       }
@@ -584,8 +645,12 @@ export default function App() {
       }
     } else if (currentAdmin?.role === 'section_admin') {
       const targetPost = (posts[section] || []).find((p) => p.id === id);
-      const targetCityId =
-        targetPost?.city_id || currentCity?.id || selectedCityId || 'chowdepalle';
+      const targetCityId = (
+        targetPost?.city_id ||
+        currentCity?.id ||
+        selectedCityId ||
+        'chowdepalle'
+      ).toLowerCase();
       const changeObj = {
         id: `chg-${Date.now()}`,
         section,
@@ -726,10 +791,13 @@ export default function App() {
   };
 
   const handleSubmitWishRequest = async (req) => {
+    const normalizedPhotos = normalizePhotosList(req.photos, req.photo);
     const wishObj = {
       ...req,
       city_id: (req.city_id || currentCity?.id || selectedCityId || 'chowdepalle').toLowerCase(),
       id: `wishreq-${Date.now()}`,
+      photos: normalizedPhotos,
+      photo: normalizedPhotos[0] || '',
       status: 'pending',
       created_at: new Date().toISOString(),
     };
@@ -749,7 +817,9 @@ export default function App() {
       'chowdepalle'
     ).toLowerCase();
 
-    const newWish = {
+    const wishPhotos = normalizePhotosList(req.photos, req.photo);
+
+    const newWish = normalizePostItem({
       id: `w-${Date.now()}`,
       city_id: targetCityId,
       category: req.category || 'Congratulation',
@@ -757,11 +827,12 @@ export default function App() {
       description: req.description,
       sender_name: req.sender_name,
       contact: req.contact,
-      photos: req.photos || [],
+      photo: wishPhotos[0] || '',
+      photos: wishPhotos,
       status: 'published',
       expires_at: computeExpiryDate('1_week'),
       created_at: new Date().toISOString(),
-    };
+    });
 
     try {
       await applyPostDirectly('wishes', newWish);
