@@ -200,7 +200,18 @@ export async function deleteSectionPostFromDb(section, id) {
 
 export async function insertPendingAdminChangeToDb(changeObj) {
   if (!isSupabaseConfigured || !supabase) return;
-  const { error } = await supabase.from('pending_admin_changes').insert(changeObj);
+  const cleanChange = {
+    id: changeObj.id,
+    section: changeObj.section,
+    action: changeObj.action,
+    city_id: changeObj.city_id || 'chowdepalle',
+    submitted_by_name: changeObj.submitted_by_name || 'Section Admin',
+    submitted_by_role: changeObj.submitted_by_role || 'section_admin',
+    payload: changeObj.payload || {},
+    status: changeObj.status || 'pending',
+    created_at: changeObj.created_at || new Date().toISOString(),
+  };
+  const { error } = await supabase.from('pending_admin_changes').insert(cleanChange);
   if (error) throw new Error(error.message);
 }
 
@@ -231,11 +242,18 @@ export async function resolveWishRequestInDb(id, status) {
 
 export async function insertCommentToDb(commentObj) {
   if (!isSupabaseConfigured || !supabase) return;
-  const { error } = await supabase.from('comments').insert({
-    ...commentObj,
+  const cleanComment = {
+    id: commentObj.id,
+    post_id: commentObj.post_id || '',
+    section: commentObj.section || 'news',
+    city_id: (commentObj.city_id || 'chowdepalle').toLowerCase(),
+    author_name: commentObj.author_name,
+    message: commentObj.message,
     status: 'pending',
-  });
-  if (error) throw error;
+    created_at: commentObj.created_at || new Date().toISOString(),
+  };
+  const { error } = await supabase.from('comments').insert(cleanComment);
+  if (error) throw new Error(error.message);
 }
 
 export async function updateCommentStatusInDb(id, status) {
@@ -244,12 +262,6 @@ export async function updateCommentStatusInDb(id, status) {
     .from('comments')
     .update({ status })
     .eq('id', id);
-  if (error) throw error;
-}
-
-export async function updateCommentStatusInDb(id, status) {
-  if (!isSupabaseConfigured || !supabase) return;
-  const { error } = await supabase.from('comments').update({ status }).eq('id', id);
   if (error) throw new Error(error.message);
 }
 
