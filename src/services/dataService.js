@@ -2,13 +2,14 @@ import { supabase, isSupabaseConfigured } from './supabaseClient';
 
 const SECTION_TABLES = {
   leaders: 'leaders',
-  wishes: 'wishes',
-  news: 'news',
-  market_rates: 'market_rates',
-  cinema: 'cinema',
-  businesses: 'businesses',
-  promotions: 'promotions',
-  notices: 'notices',
+  wishes: 'posts_wishes',
+  news: 'posts_news',
+  market_rates: 'posts_market_rates',
+  cinema: 'posts_cinema',
+  businesses: 'posts_businesses',
+  promotions: 'posts_promotions',
+  notices: 'posts_notices',
+  home: 'posts_home',
 };
 
 const UI_ONLY_FIELDS = new Set([
@@ -22,103 +23,28 @@ const UI_ONLY_FIELDS = new Set([
   'updated_date',
 ]);
 
+const SHARED_COLUMNS = [
+  'id',
+  'city_id',
+  'title',
+  'description',
+  'photo',
+  'photos',
+  'status',
+  'expires_at',
+  'created_at',
+];
+
 const TABLE_COLUMNS = {
-  leaders: new Set([
-    'id',
-    'city_id',
-    'name',
-    'title',
-    'role',
-    'party',
-    'category',
-    'description',
-    'photo',
-    'photos',
-    'status',
-    'expires_at',
-    'created_at',
-  ]),
-  wishes: new Set([
-    'id',
-    'city_id',
-    'category',
-    'title',
-    'description',
-    'sender_name',
-    'contact',
-    'photos',
-    'status',
-    'expires_at',
-    'created_at',
-  ]),
-  news: new Set([
-    'id',
-    'city_id',
-    'category',
-    'title',
-    'description',
-    'photo',
-    'photos',
-    'status',
-    'expires_at',
-    'created_at',
-  ]),
-  market_rates: new Set([
-    'id',
-    'city_id',
-    'vegetable_name',
-    'title',
-    'today_price',
-    'price',
-    'trend',
-    'status',
-    'expires_at',
-    'created_at',
-  ]),
-  cinema: new Set([
-    'id',
-    'city_id',
-    'movie_name',
-    'title',
-    'description',
-    'timings',
-    'poster',
-    'status',
-    'expires_at',
-    'created_at',
-  ]),
-  businesses: new Set([
-    'id',
-    'city_id',
-    'name',
-    'title',
-    'category',
-    'description',
-    'phone',
-    'photos',
-    'status',
-    'expires_at',
-    'created_at',
-  ]),
-  promotions: new Set([
-    'id',
-    'city_id',
-    'title',
-    'description',
-    'image',
-    'status',
-    'expires_at',
-    'created_at',
-  ]),
-  notices: new Set([
-    'id',
-    'city_id',
-    'title',
-    'description',
-    'status',
-    'expires_at',
-    'created_at',
-  ]),
+  leaders: new Set([...SHARED_COLUMNS, 'name', 'role', 'party', 'category']),
+  posts_wishes: new Set([...SHARED_COLUMNS, 'category', 'sender_name', 'contact']),
+  posts_news: new Set([...SHARED_COLUMNS, 'category']),
+  posts_market_rates: new Set([...SHARED_COLUMNS, 'vegetable_name', 'today_price', 'price', 'trend']),
+  posts_cinema: new Set([...SHARED_COLUMNS, 'movie_name', 'timings', 'poster']),
+  posts_businesses: new Set([...SHARED_COLUMNS, 'name', 'category', 'phone']),
+  posts_promotions: new Set([...SHARED_COLUMNS, 'image']),
+  posts_notices: new Set(SHARED_COLUMNS),
+  posts_home: new Set([...SHARED_COLUMNS, 'category']),
 };
 
 export function computeExpiryDate(expiryOption, customExpiry = '') {
@@ -179,6 +105,8 @@ export async function fetchAllSupabaseData(fallback) {
     };
   }
 
+  const sectionEntries = Object.entries(SECTION_TABLES);
+
   const [
     citiesRes,
     pendingRes,
@@ -188,17 +116,21 @@ export async function fetchAllSupabaseData(fallback) {
     ...sectionResults
   ] = await Promise.all([
     supabase.from('cities').select('*'),
-    supabase.from('pending_admin_changes').select('*').or('status.eq.pending,status.is.null').order('created_at', { ascending: false }),
+    supabase
+      .from('pending_admin_changes')
+      .select('*')
+      .or('status.eq.pending,status.is.null')
+      .order('created_at', { ascending: false }),
     supabase.from('wish_requests').select('*').order('created_at', { ascending: false }),
     supabase.from('comments').select('*').order('created_at', { ascending: false }),
     supabase.from('profiles').select('*'),
-    ...Object.entries(SECTION_TABLES).map(([, tableName]) =>
-      supabase.from(tableName).select('*').order('created_at', { ascending: false })
+    ...sectionEntries.map(([, tableName]) =>
+      supabase.from(tableName).select('*')
     ),
   ]);
 
   const posts = { ...(fallback.posts || {}) };
-  Object.keys(SECTION_TABLES).forEach((secKey, idx) => {
+  sectionEntries.forEach(([secKey], idx) => {
     const res = sectionResults[idx];
     if (res && !res.error && Array.isArray(res.data)) {
       posts[secKey] = res.data;
@@ -215,11 +147,12 @@ export async function fetchAllSupabaseData(fallback) {
       !pendingRes.error && Array.isArray(pendingRes.data) ? pendingRes.data : [],
     wishRequests:
       !wishReqRes.error && Array.isArray(wishReqRes.data)
-        ? wishReqRes.data.filter((w) => !w.status || w.status === 'pending')
+        ? wishReqRes.data.filter((w) => !w.status || w.status === 'pending' || w.status === 'pending_payment_verification')
         : [],
     comments:
       !commentsRes.error && Array.isArray(commentsRes.data) ? commentsRes.data : [],
-   
+    profiles:
+      !profilesRes.error && Array.isArray(profilesRes.data) ? profilesRes.data : [],
   };
 }
 
@@ -236,6 +169,10 @@ export async function upsertSectionPostToDb(section, item) {
       cleanPayload[key] = value;
     }
   });
+
+  if (!cleanPayload.city_id) {
+    cleanPayload.city_id = 'chowdepalle';
+  }
 
   const { error } = await supabase
     .from(tableName)
