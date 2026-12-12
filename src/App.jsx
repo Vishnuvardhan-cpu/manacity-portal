@@ -94,7 +94,7 @@ function getInitialUrlParams() {
 
   return {
     city: rawCity || 'chowdepalle',
-    tab: rawTab || 'home',
+    tab: rawTab === 'admin' ? 'home' : rawTab || 'home',
     lang: rawLang === 'te' ? 'te' : 'en',
   };
 }
@@ -116,10 +116,7 @@ export function getCityDisplayName(city, lang = 'en') {
 
 export function getStateDisplayName(stateName, lang = 'en') {
   if (!stateName) return '';
-  if (lang === 'te') {
-    return TELUGU_STATE_NAMES[stateName] || stateName;
-  }
-  return stateName;
+  return lang === 'te' ? TELUGU_STATE_NAMES[stateName] || stateName : stateName;
 }
 
 export function getSectionDisplayName(section, lang = 'en') {
@@ -127,10 +124,9 @@ export function getSectionDisplayName(section, lang = 'en') {
   if (typeof section === 'string') {
     return lang === 'te' ? TELUGU_SECTION_LABELS[section] || section : section;
   }
-  if (lang === 'te') {
-    return section.label_te || TELUGU_SECTION_LABELS[section.id] || section.label;
-  }
-  return section.label;
+  return lang === 'te'
+    ? section.label_te || TELUGU_SECTION_LABELS[section.id] || section.label
+    : section.label;
 }
 
 function mapProfileToAdmin(profile, fallbackEmail = '', fallbackId = '') {
@@ -142,41 +138,9 @@ function mapProfileToAdmin(profile, fallbackEmail = '', fallbackId = '') {
     email: (profile?.email || fallbackEmail || '').trim().toLowerCase(),
     role,
     assigned_cities: ['all'],
-    assigned_sections:
-      role === 'super_admin' ? ['all'] : section ? [section] : [],
+    assigned_sections: role === 'super_admin' ? ['all'] : section ? [section] : [],
     active: profile?.active ?? true,
   };
-}
-
-async function extractFunctionError(fnError, fnData) {
-  if (fnData && typeof fnData === 'object' && fnData.error) {
-    return fnData.details ? `${fnData.error} (${fnData.details})` : fnData.error;
-  }
-
-  if (fnError?.context) {
-    try {
-      const cloned =
-        typeof fnError.context.clone === 'function'
-          ? fnError.context.clone()
-          : fnError.context;
-      const body = await cloned.json();
-      if (body?.error) {
-        return body.details ? `${body.error} (${body.details})` : body.error;
-      }
-      if (body?.message) {
-        return body.message;
-      }
-    } catch (_) {
-      try {
-        const text = await fnError.context.text();
-        if (text) return text;
-      } catch (_) {
-        // Ignore secondary read failure
-      }
-    }
-  }
-
-  return fnError?.message || 'Edge Function request failed';
 }
 
 export default function App() {
@@ -199,12 +163,11 @@ export default function App() {
   const [lightboxPhotos, setLightboxPhotos] = useState([]);
   const [lightboxIndex, setLightboxIndex] = useState(0);
 
-  const showToast = (msg) => {
+  const showToast = useCallback((msg) => {
     setToast(msg);
-    setTimeout(() => setToast(''), 4000);
-  };
+    setTimeout(() => setToast(''), 4500);
+  }, []);
 
-  // Sync URL query string (?city=...&tab=...&lang=...) for sharing and SEO
   const syncUrlQuery = useCallback((nextCityId, nextTab, nextLang, replace = false) => {
     if (typeof window === 'undefined') return;
     const url = new URL(window.location.href);
@@ -215,7 +178,7 @@ export default function App() {
       url.searchParams.delete('city');
     }
 
-    if (nextTab && nextTab !== 'home') {
+    if (nextTab && nextTab !== 'home' && nextTab !== 'admin') {
       url.searchParams.set('tab', nextTab);
     } else {
       url.searchParams.delete('tab');
@@ -232,10 +195,11 @@ export default function App() {
     const currentRelativeUrl = `${window.location.pathname}${window.location.search}${window.location.hash}`;
 
     if (nextRelativeUrl !== currentRelativeUrl) {
+      const stateObj = { city: nextCityId, tab: nextTab, lang: nextLang };
       if (replace) {
-        window.history.replaceState({ city: nextCityId, tab: nextTab, lang: nextLang }, '', nextRelativeUrl);
+        window.history.replaceState(stateObj, '', nextRelativeUrl);
       } else {
-        window.history.pushState({ city: nextCityId, tab: nextTab, lang: nextLang }, '', nextRelativeUrl);
+        window.history.pushState(stateObj, '', nextRelativeUrl);
       }
     }
   }, []);
@@ -264,7 +228,6 @@ export default function App() {
     [selectedCityId, activeTab, syncUrlQuery]
   );
 
-  // Ensure initial canonical query params are reflected in URL & handle browser Back/Forward
   useEffect(() => {
     syncUrlQuery(selectedCityId, activeTab, lang, true);
 
@@ -278,6 +241,14 @@ export default function App() {
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
   }, [selectedCityId, activeTab, lang, syncUrlQuery]);
+
+  // Auto-logout admin whenever the page is refreshed
+  useEffect(() => {
+    setCurrentAdmin(null);
+    if (isSupabaseConfigured && supabase) {
+      supabase.auth.signOut().catch(() => {});
+    }
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -325,11 +296,12 @@ export default function App() {
               active: true,
               sort_order: 2,
             };
-            const merged = [data[0], leadersSec, ...data.slice(1)].map((item, idx) => ({
-              ...item,
-              sort_order: idx + 1,
-            }));
-            setSections(merged);
+            setSections(
+              [data[0], leadersSec, ...data.slice(1)].map((item, idx) => ({
+                ...item,
+                sort_order: idx + 1,
+              }))
+            );
           } else {
             setSections(data);
           }
@@ -342,14 +314,15 @@ export default function App() {
     };
   }, []);
 
+  // Load profile after explicit sign-in (does not persist across refresh)
   useEffect(() => {
     if (!isSupabaseConfigured || !supabase) return;
     let active = true;
 
-    const syncSessionAdmin = async (session) => {
+    const { data: authListener } = supabase.auth.onAuthStateChange(async (event, session) => {
       if (!active) return;
-      if (!session?.user) {
-        setCurrentAdmin(null);
+      if (event !== 'SIGNED_IN' || !session?.user) {
+        if (event === 'SIGNED_OUT') setCurrentAdmin(null);
         return;
       }
 
@@ -362,41 +335,28 @@ export default function App() {
 
       if (!active) return;
 
-      if (error || !profile) {
+      if (error || !profile || profile.active === false) {
         await supabase.auth.signOut().catch(() => {});
         setCurrentAdmin(null);
-        showToast('No administrator profile found for this account.');
-        return;
-      }
-
-      if (profile.active === false) {
-        await supabase.auth.signOut().catch(() => {});
-        setCurrentAdmin(null);
-        showToast('Administrator account is disabled.');
+        showToast('Administrator account is unavailable or disabled.');
         return;
       }
 
       if (profile.role !== 'super_admin' && profile.role !== 'section_admin') {
         await supabase.auth.signOut().catch(() => {});
         setCurrentAdmin(null);
-        showToast('Account does not have admin role permissions.');
+        showToast('Account does not have admin permissions.');
         return;
       }
 
       setCurrentAdmin(mapProfileToAdmin(profile, session.user.email, session.user.id));
-    };
-
-    supabase.auth.getSession().then(({ data }) => syncSessionAdmin(data?.session));
-
-    const { data: authListener } = supabase.auth.onAuthStateChange((_event, session) => {
-      syncSessionAdmin(session);
     });
 
     return () => {
       active = false;
       authListener?.subscription?.unsubscribe();
     };
-  }, []);
+  }, [showToast]);
 
   useEffect(() => {
     const checkExpirations = () => {
@@ -438,7 +398,6 @@ export default function App() {
     [cities, selectedCityId]
   );
 
-  // Dynamically update document title, meta description, and canonical URL for SEO
   useEffect(() => {
     if (typeof document === 'undefined' || !currentCity) return;
     const cityTitle = getCityDisplayName(currentCity, lang);
@@ -474,7 +433,6 @@ export default function App() {
     }
   }, [currentCity, activeTab, lang, sections]);
 
-  // Strict per-city filtering: only items explicitly matching the selected city
   const publicCityPosts = useMemo(() => {
     const now = Date.now();
     const activeCityId = currentCity?.id || selectedCityId;
@@ -504,6 +462,9 @@ export default function App() {
       await supabase.auth.signOut().catch(console.error);
     }
     setCurrentAdmin(null);
+    if (activeTab === 'admin') {
+      handleSelectTab('home');
+    }
   };
 
   const applyPostDirectly = async (section, item) => {
@@ -529,7 +490,7 @@ export default function App() {
 
     if (currentAdmin?.role === 'super_admin') {
       await applyPostDirectly(section, itemWithCity);
-      showToast(`Published to ${targetCityId} by Super Admin.`);
+      showToast(`Published to ${targetCityId}.`);
     } else if (currentAdmin?.role === 'section_admin') {
       const changeObj = {
         id: `chg-${Date.now()}`,
@@ -695,18 +656,11 @@ export default function App() {
         : [...prev, sectionRecord];
     });
 
-    setPosts((prev) => ({
-      ...prev,
-      [cleanId]: prev[cleanId] || [],
-    }));
+    setPosts((prev) => ({ ...prev, [cleanId]: prev[cleanId] || [] }));
 
     if (isSupabaseConfigured && supabase) {
-      const { error } = await supabase
-        .from('sections')
-        .upsert(sectionRecord, { onConflict: 'id' });
-      if (error) {
-        showToast(`Section DB warning: ${error.message}`);
-      }
+      const { error } = await supabase.from('sections').upsert(sectionRecord, { onConflict: 'id' });
+      if (error) showToast(`Section DB warning: ${error.message}`);
     }
 
     showToast(`Added section "${cleanLabel}".`);
@@ -741,12 +695,8 @@ export default function App() {
     );
 
     if (isSupabaseConfigured && supabase) {
-      const { error } = await supabase
-        .from('sections')
-        .upsert(updatedRecord, { onConflict: 'id' });
-      if (error) {
-        showToast(`Section update warning: ${error.message}`);
-      }
+      const { error } = await supabase.from('sections').upsert(updatedRecord, { onConflict: 'id' });
+      if (error) showToast(`Section update warning: ${error.message}`);
     }
 
     showToast(`Updated section "${cleanLabel}".`);
@@ -769,9 +719,7 @@ export default function App() {
 
     if (isSupabaseConfigured && supabase) {
       const { error } = await supabase.from('sections').delete().eq('id', secId);
-      if (error) {
-        showToast(`Section delete warning: ${error.message}`);
-      }
+      if (error) showToast(`Section delete warning: ${error.message}`);
     }
 
     showToast(`Deleted section "${secId}".`);
@@ -780,20 +728,31 @@ export default function App() {
   const handleSubmitWishRequest = async (req) => {
     const wishObj = {
       ...req,
-      city_id: req.city_id || currentCity?.id || selectedCityId || 'chowdepalle',
+      city_id: (req.city_id || currentCity?.id || selectedCityId || 'chowdepalle').toLowerCase(),
       id: `wishreq-${Date.now()}`,
+      status: 'pending',
       created_at: new Date().toISOString(),
     };
     setWishRequests((prev) => [wishObj, ...prev]);
     await insertWishRequestToDb(wishObj);
+    showToast(
+      'Successfully submitted! You will get a response in a few minutes once verified.'
+    );
   };
 
-  const handleApproveWishRequest = (req) => {
-    if (currentAdmin?.role !== 'super_admin') return;
+  const handleApproveWishRequest = async (req) => {
+    if (currentAdmin?.role !== 'super_admin' || !req) return;
+    const targetCityId = (
+      req.city_id ||
+      currentCity?.id ||
+      selectedCityId ||
+      'chowdepalle'
+    ).toLowerCase();
+
     const newWish = {
       id: `w-${Date.now()}`,
-      city_id: req.city_id || currentCity?.id || 'chowdepalle',
-      category: req.category,
+      city_id: targetCityId,
+      category: req.category || 'Congratulation',
       title: req.title,
       description: req.description,
       sender_name: req.sender_name,
@@ -803,17 +762,26 @@ export default function App() {
       expires_at: computeExpiryDate('1_week'),
       created_at: new Date().toISOString(),
     };
-    applyPostDirectly('wishes', newWish).catch(console.error);
-    setWishRequests((prev) => prev.filter((r) => r.id !== req.id));
-    resolveWishRequestInDb(req.id, 'approved').catch(console.error);
-    showToast('Payment verified & Wish published!');
+
+    try {
+      await applyPostDirectly('wishes', newWish);
+      setWishRequests((prev) => prev.filter((r) => r.id !== req.id));
+      await resolveWishRequestInDb(req.id, 'approved');
+      showToast(`Wish approved & published to ${targetCityId}!`);
+    } catch (err) {
+      showToast(`Approve wish error: ${err.message}`);
+    }
   };
 
-  const handleRejectWishRequest = (id) => {
+  const handleRejectWishRequest = async (id) => {
     if (currentAdmin?.role !== 'super_admin') return;
     setWishRequests((prev) => prev.filter((r) => r.id !== id));
-    resolveWishRequestInDb(id, 'rejected').catch(console.error);
-    showToast('Wish request rejected.');
+    try {
+      await resolveWishRequestInDb(id, 'rejected');
+      showToast('Wish request rejected.');
+    } catch (err) {
+      showToast(`Reject wish error: ${err.message}`);
+    }
   };
 
   const handleAddComment = (newCmt) => {
@@ -830,9 +798,7 @@ export default function App() {
 
   const handleApproveComment = (id) => {
     if (currentAdmin?.role !== 'super_admin') return;
-    setComments((prev) =>
-      prev.map((c) => (c.id === id ? { ...c, status: 'approved' } : c))
-    );
+    setComments((prev) => prev.map((c) => (c.id === id ? { ...c, status: 'approved' } : c)));
     updateCommentStatusInDb(id, 'approved').catch(console.error);
     showToast('Comment approved for public view.');
   };
@@ -855,9 +821,7 @@ export default function App() {
     if (currentAdmin?.role !== 'super_admin') {
       throw new Error('Only Super Admin can update city photo and about details.');
     }
-    setCities((prev) =>
-      prev.map((c) => (c.id === cityId ? { ...c, ...updates } : c))
-    );
+    setCities((prev) => prev.map((c) => (c.id === cityId ? { ...c, ...updates } : c)));
     try {
       await updateCityInDb(cityId, updates);
       showToast('Updated city photo & about details in database.');
@@ -904,36 +868,10 @@ export default function App() {
       );
 
       if (fnError || fnData?.error) {
-        const detailedMsg = await extractFunctionError(fnError, fnData);
-        showToast(`Create login error: ${detailedMsg}`);
-        throw new Error(detailedMsg);
+        const msg = fnData?.error || fnError?.message || 'Failed to create Section Admin';
+        showToast(`Create login error: ${msg}`);
+        throw new Error(msg);
       }
-
-      const createdRecord = {
-        id: fnData?.id || adm.id || `sec-adm-${Date.now()}`,
-        name: cleanName,
-        email: cleanEmail,
-        role: 'section_admin',
-        assigned_cities: ['all'],
-        assigned_sections: [assignedSection],
-        assigned_section: assignedSection,
-        active: true,
-      };
-
-      setAdmins((prev) => {
-        const idx = prev.findIndex(
-          (item) => (item.email || '').toLowerCase() === cleanEmail
-        );
-        if (idx >= 0) {
-          const copy = [...prev];
-          copy[idx] = { ...copy[idx], ...createdRecord };
-          return copy;
-        }
-        return [...prev, createdRecord];
-      });
-
-      showToast(`Created Section Admin ${cleanName} with login for ${assignedSection}.`);
-      return;
     }
 
     const record = {
@@ -948,9 +886,7 @@ export default function App() {
     };
 
     setAdmins((prev) => {
-      const idx = prev.findIndex(
-        (item) => (item.email || '').toLowerCase() === cleanEmail
-      );
+      const idx = prev.findIndex((item) => (item.email || '').toLowerCase() === cleanEmail);
       if (idx >= 0) {
         const copy = [...prev];
         copy[idx] = { ...copy[idx], ...record };
@@ -966,11 +902,9 @@ export default function App() {
         .ilike('email', cleanEmail)
         .maybeSingle();
 
-      const profileId = existingRow?.id || record.id;
-
       const { error } = await supabase.from('profiles').upsert(
         {
-          id: profileId,
+          id: existingRow?.id || record.id,
           email: cleanEmail,
           full_name: cleanName,
           role: 'section_admin',
@@ -1007,13 +941,9 @@ export default function App() {
     );
 
     if (isSupabaseConfigured && supabase) {
-      let query = supabase.from('profiles').delete().eq('role', 'section_admin');
-
-      if (targetEmail) {
-        query = query.ilike('email', targetEmail);
-      } else {
-        query = query.eq('id', adminToRemove.id);
-      }
+      const query = targetEmail
+        ? supabase.from('profiles').delete().eq('role', 'section_admin').ilike('email', targetEmail)
+        : supabase.from('profiles').delete().eq('role', 'section_admin').eq('id', adminToRemove.id);
 
       const { error } = await query;
       if (error) {
