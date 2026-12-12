@@ -21,6 +21,10 @@ import {
   Share2,
 } from 'lucide-react';
 import { uploadPhotos } from '../services/dataService';
+import {
+  buildSuperAdminWhatsAppUrl,
+  markApprovalRequestWhatsAppNotified,
+} from '../services/whatsappNotify';
 
 const DEFAULT_HERO_PHOTO =
   'https://images.unsplash.com/photo-1506744038136-46273834b3fb?auto=format&fit=crop&w=1200&q=75';
@@ -101,8 +105,8 @@ const COPY = {
     wishSuccessMessage:
       'Your wish request and photos have been received. You will get a response in a few minutes after verification.',
     whatsappShare: 'Share on WhatsApp',
+    notifyAdminWhatsApp: 'Notify Admin on WhatsApp',
     close: 'Close',
-    commentsHeading: 'Community Comments',
     commentPlaceholder: 'Write a comment...',
     postComment: 'Post Comment',
     noWishes: 'No wishes published for this town yet. Click "Send Wish" to share one!',
@@ -142,8 +146,8 @@ const COPY = {
     wishSuccessMessage:
       'మీ శుభాకాంక్ష రిక్వెస్ట్ మరియు ఫోటోలు అందాయి. పరిశీలన తర్వాత కొన్ని నిమిషాల్లో మీకు స్పందన అందుతుంది.',
     whatsappShare: 'WhatsApp లో పంపండి',
+    notifyAdminWhatsApp: 'అడ్మిన్‌కు WhatsApp లో పంపండి',
     close: 'మూసివేయండి',
-    commentsHeading: 'కమ్యూనిటీ కామెంట్స్',
     commentPlaceholder: 'కామెంట్ రాయండి...',
     postComment: 'కామెంట్ చేయండి',
     noWishes: 'ఈ ఊరికి ఇంకా శుభాకాంక్షలు ప్రచురించబడలేదు. పంపడానికి "శుభాకాంక్షలు పంపండి" క్లిక్ చేయండి.',
@@ -202,8 +206,7 @@ function TrendBadge({ trend }) {
 
 export function WishingCostsCard({ wishingCosts = DEFAULT_WISHING_COSTS, lang = 'en', onOpenWishes }) {
   const t = COPY[lang] || COPY.en;
-  const list =
-    Array.isArray(wishingCosts) && wishingCosts.length > 0 ? wishingCosts : DEFAULT_WISHING_COSTS;
+  const list = Array.isArray(wishingCosts) && wishingCosts.length > 0 ? wishingCosts : DEFAULT_WISHING_COSTS;
 
   return (
     <div className="card" style={{ gap: '0.75rem' }}>
@@ -406,9 +409,7 @@ export default function PublicSections({
   const [scannerPreviewName, setScannerPreviewName] = useState('');
   const [submittingWish, setSubmittingWish] = useState(false);
   const [wishSubmitted, setWishSubmitted] = useState(false);
-
-  const [commentForm, setCommentForm] = useState({ author_name: '', message: '' });
-  const [commentSubmitted, setCommentSubmitted] = useState(false);
+  const [lastSubmittedWish, setLastSubmittedWish] = useState(null);
 
   const leaders = posts.leaders || [];
   const wishes = posts.wishes || [];
@@ -419,14 +420,6 @@ export default function PublicSections({
   const promotions = posts.promotions || [];
   const notices = posts.notices || [];
 
-  const approvedComments = (comments || []).filter(
-    (c) =>
-      c.status === 'approved' &&
-      !c.post_id &&
-      (!c.section || c.section === activeTab) &&
-      (!c.city_id || String(c.city_id).toLowerCase() === activeCityId)
-  );
-
   const resetWishUploads = () => {
     setWishPhotoFiles([]);
     setWishPhotoPreviews([]);
@@ -436,12 +429,14 @@ export default function PublicSections({
   const openWishModal = () => {
     setWishSubmitted(false);
     setSubmittingWish(false);
+    setLastSubmittedWish(null);
     setWishModalOpen(true);
   };
 
   const closeWishModal = () => {
     setWishSubmitted(false);
     setSubmittingWish(false);
+    setLastSubmittedWish(null);
     setWishForm(EMPTY_WISH_FORM);
     resetWishUploads();
     setWishModalOpen(false);
@@ -494,13 +489,18 @@ export default function PublicSections({
         uploadedWishPhotos = await uploadPhotos(wishPhotoFiles, 'wishes');
       }
 
-      await onSubmitWishRequest?.({
+      const submittedSnapshot = {
         ...wishForm,
         photos: uploadedWishPhotos,
         city_id: activeCityId,
+      };
+
+      await onSubmitWishRequest?.({
+        ...submittedSnapshot,
         status: 'pending_payment_verification',
       });
 
+      setLastSubmittedWish(submittedSnapshot);
       setWishForm(EMPTY_WISH_FORM);
       resetWishUploads();
       setWishSubmitted(true);
@@ -509,20 +509,6 @@ export default function PublicSections({
     } finally {
       setSubmittingWish(false);
     }
-  };
-
-  const handleCommentSubmit = (e) => {
-    e.preventDefault();
-    if (!commentForm.author_name.trim() || !commentForm.message.trim()) return;
-    onAddComment?.({
-      section: activeTab,
-      city_id: activeCityId,
-      author_name: commentForm.author_name.trim(),
-      message: commentForm.message.trim(),
-    });
-    setCommentForm({ author_name: '', message: '' });
-    setCommentSubmitted(true);
-    setTimeout(() => setCommentSubmitted(false), 3000);
   };
 
   const openWhatsAppWish = (customWish = null) => {
@@ -698,6 +684,14 @@ export default function PublicSections({
       </div>
     );
   };
+
+  const adminWaUrl = buildSuperAdminWhatsAppUrl({
+    requestType: 'Wish & Payment Request',
+    cityId: lastSubmittedWish?.city_id || activeCityId,
+    section: 'wishes',
+    submittedBy: lastSubmittedWish?.sender_name || '',
+    summary: `${lastSubmittedWish?.title || 'New Wish'} (${lastSubmittedWish?.category || 'Greeting'})`,
+  });
 
   return (
     <section>
@@ -1136,58 +1130,6 @@ export default function PublicSections({
         </div>
       )}
 
-      {activeTab !== 'home' && (
-        <div className="form-card" style={{ marginTop: '2rem' }}>
-          <h3 style={{ marginBottom: '0.75rem' }}>{t.commentsHeading}</h3>
-
-          {commentSubmitted && (
-            <div className="alert alert-success" style={{ marginBottom: '0.75rem' }}>
-              {lang === 'te' ? 'మీ కామెంట్ పంపబడింది.' : 'Comment submitted.'}
-            </div>
-          )}
-
-          <form onSubmit={handleCommentSubmit} style={{ marginBottom: '1rem' }}>
-            <div className="form-grid" style={{ marginBottom: '0.6rem' }}>
-              <input
-                className="form-input"
-                placeholder={t.senderLabel}
-                value={commentForm.author_name}
-                onChange={(e) => setCommentForm({ ...commentForm, author_name: e.target.value })}
-                required
-              />
-              <input
-                className="form-input"
-                placeholder={t.commentPlaceholder}
-                value={commentForm.message}
-                onChange={(e) => setCommentForm({ ...commentForm, message: e.target.value })}
-                required
-              />
-            </div>
-            <button type="submit" className="btn btn-secondary btn-sm">
-              <Send size={14} /> {t.postComment}
-            </button>
-          </form>
-
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.6rem' }}>
-            {approvedComments.map((cmt) => (
-              <div
-                key={cmt.id}
-                style={{
-                  padding: '0.65rem 0.85rem',
-                  borderRadius: '10px',
-                  border: '1px solid var(--border-color)',
-                }}
-              >
-                <strong style={{ fontSize: '0.84rem' }}>{cmt.author_name}</strong>
-                <p style={{ fontSize: '0.88rem', color: 'var(--text-secondary)', marginTop: '0.2rem' }}>
-                  {cmt.message}
-                </p>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
       {wishModalOpen && (
         <div className="modal-backdrop" onClick={closeWishModal}>
           <div
@@ -1208,7 +1150,28 @@ export default function PublicSections({
                     {t.wishSuccessMessage}
                   </p>
                 </div>
-                <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                <div
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    flexWrap: 'wrap',
+                    gap: '0.5rem',
+                  }}
+                >
+                  <a
+                    href={adminWaUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() =>
+                      markApprovalRequestWhatsAppNotified({
+                        referenceId: lastSubmittedWish?.title || '',
+                      })
+                    }
+                  >
+                    <MessageCircle size={15} /> {t.notifyAdminWhatsApp}
+                  </a>
+
                   <button type="button" className="btn btn-primary btn-sm" onClick={closeWishModal}>
                     {t.close}
                   </button>
