@@ -1129,28 +1129,34 @@ export default function App() {
   const isChowdepalle = (currentCity?.id || selectedCityId) === 'chowdepalle';
   const activeHeroPhoto =
     currentCity?.hero_photo || (isChowdepalle ? CHOWDEPALLE_HERO_PHOTO : '');
-  const activeAbout = {
-    heading:
-      lang === 'te'
-        ? currentCity?.about_heading_te ||
-          (isChowdepalle
-            ? CHOWDEPALLE_ABOUT.te.heading
-            : `${getCityDisplayName(currentCity, 'te')} గురించి`)
-        : currentCity?.about_heading_en ||
-          (isChowdepalle
-            ? CHOWDEPALLE_ABOUT.en.heading
-            : `About ${getCityDisplayName(currentCity, 'en')}`),
-    summary:
-      lang === 'te'
-        ? currentCity?.about_te ||
-          (isChowdepalle
-            ? CHOWDEPALLE_ABOUT.te.summary
-            : `${getCityDisplayName(currentCity, 'te')} స్థానిక సమాచారం మరియు అప్‌డేట్స్.`)
-        : currentCity?.about_en ||
-          (isChowdepalle
-            ? CHOWDEPALLE_ABOUT.en.summary
-            : `Local updates, leaders, news, and community info for ${getCityDisplayName(currentCity, 'en')}.`),
-  };
+  const activeAboutByLang = useMemo(() => {
+    const enHeading =
+      currentCity?.about_heading_en ||
+      (isChowdepalle
+        ? CHOWDEPALLE_ABOUT.en.heading
+        : `About ${getCityDisplayName(currentCity, 'en')}`);
+    const enSummary =
+      currentCity?.about_en ||
+      (isChowdepalle
+        ? CHOWDEPALLE_ABOUT.en.summary
+        : `Local updates, leaders, news, and community info for ${getCityDisplayName(currentCity, 'en')}.`);
+
+    const teHeading =
+      currentCity?.about_heading_te ||
+      (isChowdepalle
+        ? CHOWDEPALLE_ABOUT.te.heading
+        : `${getCityDisplayName(currentCity, 'te')} గురించి`);
+    const teSummary =
+      currentCity?.about_te ||
+      (isChowdepalle
+        ? CHOWDEPALLE_ABOUT.te.summary
+        : `${getCityDisplayName(currentCity, 'te')} స్థానిక సమాచారం మరియు అప్‌డేట్స్.`);
+
+    return {
+      en: { heading: enHeading, summary: enSummary },
+      te: { heading: teHeading, summary: teSummary },
+    };
+  }, [currentCity, isChowdepalle]);
 
   return (
     <div
@@ -1261,7 +1267,7 @@ export default function App() {
             wishingCosts={WISHING_COSTS}
             lang={lang}
             heroPhoto={activeHeroPhoto}
-            aboutChowdepalle={activeAbout}
+            aboutChowdepalle={activeAboutByLang}
             getCityDisplayName={(c) => getCityDisplayName(c, lang)}
             getStateDisplayName={(st) => getStateDisplayName(st, lang)}
             getSectionDisplayName={(sec) => getSectionDisplayName(sec, lang)}
