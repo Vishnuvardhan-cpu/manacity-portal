@@ -381,7 +381,7 @@ export default function AdminDashboard({
     return text.includes(searchQuery.toLowerCase());
   });
 
-  const pendingComments = comments.filter((c) => c.status === 'pending');
+  const pendingComments = (comments || []).filter((c) => c.status === 'pending');
 
   const visibleAdmins = (() => {
     let superAdminSeen = false;
@@ -674,7 +674,7 @@ export default function AdminDashboard({
             Role Admin Changes Pending
           </div>
           <div className="stat-value" style={{ color: '#d97706' }}>
-            {pendingAdminChanges.length}
+            {(pendingAdminChanges || []).length}
           </div>
         </div>
         <div className="stat-card">
@@ -682,7 +682,7 @@ export default function AdminDashboard({
             Wish Payment Requests
           </div>
           <div className="stat-value" style={{ color: '#db2777' }}>
-            {wishRequests.length}
+            {(wishRequests || []).length}
           </div>
         </div>
         <div className="stat-card">
@@ -696,7 +696,7 @@ export default function AdminDashboard({
         <div className="stat-card">
           <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>Active Cities</div>
           <div className="stat-value" style={{ color: '#059669' }}>
-            {cities.filter((c) => c.active !== false).length}
+            {(cities || []).filter((c) => c.active !== false).length}
           </div>
         </div>
       </div>
@@ -723,7 +723,7 @@ export default function AdminDashboard({
               }`}
               onClick={() => setAdminTab('admin_changes')}
             >
-              Role Admin Approvals ({pendingAdminChanges.length})
+              Role Admin Approvals ({(pendingAdminChanges || []).length})
             </button>
             <button
               className={`btn btn-sm ${
@@ -731,7 +731,7 @@ export default function AdminDashboard({
               }`}
               onClick={() => setAdminTab('wish_payments')}
             >
-              <QrCode size={15} /> Wish & Scanner Approvals ({wishRequests.length})
+              <QrCode size={15} /> Wish & Scanner Approvals ({(wishRequests || []).length})
             </button>
             <button
               className={`btn btn-sm ${adminTab === 'comments' ? 'btn-primary' : 'btn-secondary'}`}
@@ -1090,7 +1090,7 @@ export default function AdminDashboard({
 
       {adminTab === 'admin_changes' && isSuperAdmin && (
         <div className="grid-2">
-          {pendingAdminChanges.length === 0 ? (
+          {(pendingAdminChanges || []).length === 0 ? (
             <p style={{ color: 'var(--text-secondary)' }}>No pending changes from section admins.</p>
           ) : (
             pendingAdminChanges.map((chg) => {
@@ -1174,7 +1174,7 @@ export default function AdminDashboard({
 
       {adminTab === 'wish_payments' && isSuperAdmin && (
         <div className="grid-2">
-          {wishRequests.length === 0 ? (
+          {(wishRequests || []).length === 0 ? (
             <p style={{ color: 'var(--text-secondary)' }}>
               No wish payment requests pending verification.
             </p>
@@ -1239,7 +1239,7 @@ export default function AdminDashboard({
                           cursor: 'pointer',
                           border: '1px solid var(--border-color)',
                         }}
-                        onClick={() => onOpenLightbox([req.payment_screenshot], 0)}
+                        onClick={() => onOpenLightbox?.([req.payment_screenshot], 0)}
                       />
                     </div>
                   )}
@@ -1494,7 +1494,7 @@ export default function AdminDashboard({
                   </tr>
                 </thead>
                 <tbody>
-                  {cities.map((c) => (
+                  {(cities || []).map((c) => (
                     <tr key={c.id}>
                       <td style={{ fontWeight: 700 }}>{cityLabel(c)}</td>
                       <td>{stateLabel(c.state)}</td>
@@ -1868,3 +1868,4 @@ export default function AdminDashboard({
     </section>
   );
 }
+```[cite: 12]
