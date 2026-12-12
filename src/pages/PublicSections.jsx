@@ -113,7 +113,7 @@ const COPY = {
     whatsappShare: 'WhatsApp లో పంపండి',
     close: 'మూసివేయండి',
     commentsHeading: 'కమ్యూనిటీ కామెంట్స్',
-    commentPlaceholder: 'అడ్మిన్ ఆమోదం కోసం కామెంట్ రాయండి...',
+    commentPlaceholder: 'కామెంట్ రాయండి...',
     postComment: 'కామెంట్ పంపండి',
     noWishes: 'ఈ ఊరికి ఇంకా శుభాకాంక్షలు ప్రచురించబడలేదు. పంపడానికి "శుభాకాంక్షలు పంపండి" క్లిక్ చేయండి.',
   },
