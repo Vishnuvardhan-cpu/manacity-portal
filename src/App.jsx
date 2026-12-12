@@ -1,8 +1,6 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, Suspense, lazy } from 'react';
 import Navbar from './components/Navbar';
 import PublicSections from './pages/PublicSections';
-import AdminDashboard from './admin/AdminDashboard';
-import LightboxModal from './components/LightboxModal';
 import {
   INITIAL_CITIES,
   INITIAL_POSTS,
@@ -25,10 +23,14 @@ import {
   insertCityToDb,
   updateCityInDb,
 } from './services/dataService';
+import { notifySuperAdminWhatsApp } from './services/whatsappNotify';
 import { supabase, isSupabaseConfigured } from './services/supabaseClient';
 
+const AdminDashboard = lazy(() => import('./admin/AdminDashboard'));
+const LightboxModal = lazy(() => import('./components/LightboxModal'));
+
 export const CHOWDEPALLE_HERO_PHOTO =
-  'https://images.unsplash.com/photo-1506744038136-46273834b3fb?auto=format&fit=crop&w=1400&q=80';
+  'https://images.unsplash.com/photo-1506744038136-46273834b3fb?auto=format&fit=crop&w=1200&q=75';
 
 export const CHOWDEPALLE_ABOUT = {
   en: {
@@ -42,6 +44,33 @@ export const CHOWDEPALLE_ABOUT = {
       'చౌడేపల్లె పుంగనూరు నియోజకవర్గంలోని ఒక మండల కేంద్రం మరియు గ్రామ పంచాయతీ (పిన్ 517257). కొండల మధ్య ప్రశాంతమైన వాతావరణంలో ఉన్న ఈ ప్రాంతం పుంగనూరు (~16 కి.మీ), మదనపల్లె, పీలేరు, చిత్తూరు పట్టణాలకు రహదారి మార్గంలో అనుసంధానించబడి ఉంది. వ్యవసాయం, ప్రజాజీవనం మరియు ప్రసిద్ధ అభీష్టద మృత్యుంజయేశ్వర స్వామి ఆలయానికి ఇది ప్రసిద్ధి.',
   },
 };
+
+export const WISHING_COSTS = [
+  {
+    id: 'basic_wish',
+    titleEn: 'Text Wish Card',
+    titleTe: 'సాధారణ శుభాకాంక్ష కార్డ్',
+    price: '₹49',
+    descEn: 'Birthday, wedding, or festival greeting message',
+    descTe: 'పుట్టినరోజు, పెళ్లి లేదా పండుగ శుభాకాంక్ష సందేశం',
+  },
+  {
+    id: 'photo_wish',
+    titleEn: 'Photo Wish Card',
+    titleTe: 'ఫోటో శుభాకాంక్ష కార్డ్',
+    price: '₹99',
+    descEn: 'Greeting with photos in the Wishes section',
+    descTe: 'శుభాకాంక్షల విభాగంలో ఫోటోలతో కూడిన కార్డ్',
+  },
+  {
+    id: 'spotlight_wish',
+    titleEn: 'Featured Spotlight Wish',
+    titleTe: 'ప్రత్యేక హైలైట్ శుభాకాంక్ష',
+    price: '₹199',
+    descEn: 'Priority highlight for special occasions',
+    descTe: 'ప్రత్యేక సందర్భాలకు ప్రాధాన్యత ప్రదర్శన',
+  },
+];
 
 const DEFAULT_SECTIONS = [
   { id: 'home', label: 'Home', label_te: 'హోమ్', active: true, sort_order: 1 },
@@ -140,7 +169,7 @@ function getInitialUrlParams() {
 }
 
 export function getCityDisplayName(city, lang = 'en') {
-  if (!city) return '';
+  if (!city) return lang === 'te' ? TELUGU_CITY_NAMES.chowdepalle : 'Chowdepalle';
   if (lang === 'te') {
     const keyById = (city.id || '').trim().toLowerCase();
     const keyByName = (city.name || '').trim().toLowerCase();
@@ -199,13 +228,17 @@ export default function App() {
   const [admins, setAdmins] = useState(INITIAL_ADMINS);
   const [currentAdmin, setCurrentAdmin] = useState(null);
   const [toast, setToast] = useState('');
+  const [whatsAppLink, setWhatsAppLink] = useState('');
 
   const [lightboxPhotos, setLightboxPhotos] = useState([]);
   const [lightboxIndex, setLightboxIndex] = useState(0);
 
-  const showToast = useCallback((msg) => {
+  const showToast = useCallback((msg, waUrl = '') => {
     setToast(msg);
-    setTimeout(() => setToast(''), 4500);
+    if (waUrl) setWhatsAppLink(waUrl);
+    setTimeout(() => {
+      setToast('');
+    }, 6000);
   }, []);
 
   const syncUrlQuery = useCallback((nextCityId, nextTab, nextLang, replace = false) => {
@@ -246,8 +279,9 @@ export default function App() {
 
   const handleSelectCity = useCallback(
     (newCityId) => {
-      setSelectedCityId(newCityId);
-      syncUrlQuery(newCityId, activeTab, lang, false);
+      const cleanCity = (newCityId || 'chowdepalle').trim().toLowerCase();
+      setSelectedCityId(cleanCity);
+      syncUrlQuery(cleanCity, activeTab, lang, false);
     },
     [activeTab, lang, syncUrlQuery]
   );
@@ -282,7 +316,6 @@ export default function App() {
     return () => window.removeEventListener('popstate', handlePopState);
   }, [selectedCityId, activeTab, lang, syncUrlQuery]);
 
-  // Auto-logout admin whenever the page is refreshed
   useEffect(() => {
     setCurrentAdmin(null);
     if (isSupabaseConfigured && supabase) {
@@ -303,7 +336,9 @@ export default function App() {
     })
       .then((remote) => {
         if (!active || !remote) return;
-        setCities(remote.cities);
+        if (Array.isArray(remote.cities) && remote.cities.length > 0) {
+          setCities(remote.cities);
+        }
         const normalizedPosts = {};
         Object.entries(remote.posts || {}).forEach(([secKey, items]) => {
           normalizedPosts[secKey] = Array.isArray(items) ? items.map(normalizePostItem) : [];
@@ -363,7 +398,6 @@ export default function App() {
     };
   }, []);
 
-  // Load profile after explicit sign-in (does not persist across refresh)
   useEffect(() => {
     if (!isSupabaseConfigured || !supabase) return;
     let active = true;
@@ -435,7 +469,7 @@ export default function App() {
     };
 
     checkExpirations();
-    const timer = setInterval(checkExpirations, 30000);
+    const timer = setInterval(checkExpirations, 60000);
     return () => clearInterval(timer);
   }, []);
 
@@ -564,7 +598,24 @@ export default function App() {
       setPendingAdminChanges((prev) => [changeObj, ...prev]);
       try {
         await insertPendingAdminChangeToDb(changeObj);
-        showToast(`Sent (${targetCityId}) to Super Admin for approval.`);
+        const label =
+          itemWithCity.title ||
+          itemWithCity.name ||
+          itemWithCity.vegetable_name ||
+          itemWithCity.movie_name ||
+          section;
+        const wa = await notifySuperAdminWhatsApp({
+          requestType: `Section Admin ${action.toUpperCase()}`,
+          cityId: targetCityId,
+          section,
+          submittedBy: changeObj.submitted_by_name,
+          summary: `${label} (${section})`,
+          referenceId: changeObj.id,
+        });
+        showToast(
+          `Sent (${targetCityId}) to Super Admin for approval.`,
+          wa?.whatsappUrl || ''
+        );
       } catch (err) {
         showToast(`DB sync warning: ${err.message}`);
         throw err;
@@ -671,7 +722,18 @@ export default function App() {
       setPendingAdminChanges((prev) => [changeObj, ...prev]);
       try {
         await insertPendingAdminChangeToDb(changeObj);
-        showToast('Delete request sent to Super Admin for approval.');
+        const wa = await notifySuperAdminWhatsApp({
+          requestType: 'Section Admin DELETE',
+          cityId: targetCityId,
+          section,
+          submittedBy: changeObj.submitted_by_name,
+          summary: changeObj.payload.title,
+          referenceId: changeObj.id,
+        });
+        showToast(
+          'Delete request sent to Super Admin for approval.',
+          wa?.whatsappUrl || ''
+        );
       } catch (err) {
         showToast(`DB sync warning: ${err.message}`);
       }
@@ -796,9 +858,10 @@ export default function App() {
   const handleSubmitWishRequest = async (req) => {
     const normalizedPhotos = normalizePhotosList(req.photos, req.photo);
     const { photo: _ignoredPhoto, ...restReq } = req || {};
+    const targetCity = (req.city_id || currentCity?.id || selectedCityId || 'chowdepalle').toLowerCase();
     const wishObj = {
       ...restReq,
-      city_id: (req.city_id || currentCity?.id || selectedCityId || 'chowdepalle').toLowerCase(),
+      city_id: targetCity,
       id: `wishreq-${Date.now()}`,
       photos: normalizedPhotos,
       status: 'pending',
@@ -806,6 +869,14 @@ export default function App() {
     };
     setWishRequests((prev) => [wishObj, ...prev]);
     await insertWishRequestToDb(wishObj);
+    notifySuperAdminWhatsApp({
+      requestType: 'Wish & Payment Approval',
+      cityId: targetCity,
+      section: 'wishes',
+      submittedBy: wishObj.sender_name || 'Visitor',
+      summary: `${wishObj.title || 'Wish'} (${wishObj.category || 'Wish'})`,
+      referenceId: wishObj.id,
+    }).catch(() => {});
     showToast(
       'Successfully submitted! You will get a response in a few minutes once verified.'
     );
@@ -859,15 +930,41 @@ export default function App() {
   };
 
   const handleAddComment = (newCmt) => {
+    const cleanName = (newCmt.author_name || '').trim();
+    const cleanMsg = (newCmt.message || '').trim();
+    if (!cleanName || !cleanMsg) return;
+
+    const targetCity = (
+      newCmt.city_id ||
+      currentCity?.id ||
+      selectedCityId ||
+      'chowdepalle'
+    ).toLowerCase();
+    const targetSection = newCmt.section || 'news';
+    const postKey = newCmt.post_id ? String(newCmt.post_id) : '';
+
     const cmtObj = {
       ...newCmt,
-      city_id: newCmt.city_id || currentCity?.id || selectedCityId || 'chowdepalle',
+      post_id: postKey,
+      section: targetSection,
+      author_name: cleanName,
+      message: cleanMsg,
+      city_id: targetCity,
       id: `cmt-${Date.now()}`,
       status: 'pending',
       created_at: new Date().toISOString(),
     };
+
     setComments((prev) => [cmtObj, ...prev]);
     insertCommentToDb(cmtObj).catch(console.error);
+    notifySuperAdminWhatsApp({
+      requestType: 'Comment Approval',
+      cityId: targetCity,
+      section: targetSection,
+      submittedBy: cleanName,
+      summary: `${cleanName}: "${cleanMsg}"`,
+      referenceId: cmtObj.id,
+    }).catch(() => {});
   };
 
   const handleApproveComment = (id) => {
@@ -1094,51 +1191,65 @@ export default function App() {
             boxShadow: '0 8px 24px rgba(15, 23, 42, 0.12)',
           }}
         >
-          {toast}
+          <div>{toast}</div>
+          {whatsAppLink && (
+            <div style={{ marginTop: '0.35rem' }}>
+              <a
+                href={whatsAppLink}
+                target="_blank"
+                rel="noopener noreferrer"
+                style={{ color: '#16a34a', textDecoration: 'underline', fontSize: '0.8rem' }}
+              >
+                Open WhatsApp Notification
+              </a>
+            </div>
+          )}
         </div>
       )}
 
       <main className="container">
         {activeTab === 'admin' ? (
-          <AdminDashboard
-            currentAdmin={currentAdmin}
-            admins={admins}
-            cities={cities}
-            selectedCityId={currentCity?.id || selectedCityId}
-            sections={sections}
-            posts={posts}
-            pendingAdminChanges={pendingAdminChanges}
-            wishRequests={wishRequests}
-            comments={comments}
-            lang={lang}
-            defaultHeroPhoto={CHOWDEPALLE_HERO_PHOTO}
-            defaultAboutEn={CHOWDEPALLE_ABOUT.en.summary}
-            defaultAboutTe={CHOWDEPALLE_ABOUT.te.summary}
-            getCityDisplayName={(city) => getCityDisplayName(city, lang)}
-            getSectionDisplayName={(sec) => getSectionDisplayName(sec, lang)}
-            onLogin={setCurrentAdmin}
-            onLogout={handleLogout}
-            onProposeOrSavePost={handleProposeOrSavePost}
-            onDeletePost={handleDeletePost}
-            onToggleArchive={handleToggleArchive}
-            onAddSection={handleAddSection}
-            onUpdateSection={handleUpdateSection}
-            onDeleteSection={handleDeleteSection}
-            onApproveAdminChange={handleApproveAdminChange}
-            onRejectAdminChange={handleRejectAdminChange}
-            onApproveWishRequest={handleApproveWishRequest}
-            onRejectWishRequest={handleRejectWishRequest}
-            onApproveComment={handleApproveComment}
-            onRejectComment={handleRejectComment}
-            onAddCity={handleAddCity}
-            onUpdateCity={handleUpdateCity}
-            onSaveAdmin={handleSaveAdmin}
-            onRemoveSectionAdmin={handleRemoveSectionAdmin}
-            onOpenLightbox={(photos, index) => {
-              setLightboxPhotos(photos);
-              setLightboxIndex(index);
-            }}
-          />
+          <Suspense fallback={<div style={{ padding: '2rem', textAlign: 'center' }}>Loading...</div>}>
+            <AdminDashboard
+              currentAdmin={currentAdmin}
+              admins={admins}
+              cities={cities}
+              selectedCityId={currentCity?.id || selectedCityId}
+              sections={sections}
+              posts={posts}
+              pendingAdminChanges={pendingAdminChanges}
+              wishRequests={wishRequests}
+              comments={comments}
+              lang={lang}
+              defaultHeroPhoto={CHOWDEPALLE_HERO_PHOTO}
+              defaultAboutEn={CHOWDEPALLE_ABOUT.en.summary}
+              defaultAboutTe={CHOWDEPALLE_ABOUT.te.summary}
+              getCityDisplayName={(city) => getCityDisplayName(city, lang)}
+              getSectionDisplayName={(sec) => getSectionDisplayName(sec, lang)}
+              onLogin={setCurrentAdmin}
+              onLogout={handleLogout}
+              onProposeOrSavePost={handleProposeOrSavePost}
+              onDeletePost={handleDeletePost}
+              onToggleArchive={handleToggleArchive}
+              onAddSection={handleAddSection}
+              onUpdateSection={handleUpdateSection}
+              onDeleteSection={handleDeleteSection}
+              onApproveAdminChange={handleApproveAdminChange}
+              onRejectAdminChange={handleRejectAdminChange}
+              onApproveWishRequest={handleApproveWishRequest}
+              onRejectWishRequest={handleRejectWishRequest}
+              onApproveComment={handleApproveComment}
+              onRejectComment={handleRejectComment}
+              onAddCity={handleAddCity}
+              onUpdateCity={handleUpdateCity}
+              onSaveAdmin={handleSaveAdmin}
+              onRemoveSectionAdmin={handleRemoveSectionAdmin}
+              onOpenLightbox={(photos, index) => {
+                setLightboxPhotos(photos);
+                setLightboxIndex(index);
+              }}
+            />
+          </Suspense>
         ) : (
           <PublicSections
             activeTab={activeTab}
@@ -1147,6 +1258,7 @@ export default function App() {
             sections={sections}
             posts={publicCityPosts}
             comments={comments}
+            wishingCosts={WISHING_COSTS}
             lang={lang}
             heroPhoto={activeHeroPhoto}
             aboutChowdepalle={activeAbout}
@@ -1178,12 +1290,16 @@ export default function App() {
         <em>"{currentCity?.tagline}"</em>
       </footer>
 
-      <LightboxModal
-        photos={lightboxPhotos}
-        currentIndex={lightboxIndex}
-        onClose={() => setLightboxPhotos([])}
-        onNavigate={setLightboxIndex}
-      />
+      {lightboxPhotos.length > 0 && (
+        <Suspense fallback={null}>
+          <LightboxModal
+            photos={lightboxPhotos}
+            currentIndex={lightboxIndex}
+            onClose={() => setLightboxPhotos([])}
+            onNavigate={setLightboxIndex}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }
