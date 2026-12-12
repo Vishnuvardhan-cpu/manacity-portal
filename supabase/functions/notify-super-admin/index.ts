@@ -8,11 +8,21 @@ interface WebhookPayload {
   old_record?: Record<string, unknown> | null;
 }
 
+interface AlertSummary {
+  kindLabel: string;
+  city: string;
+  section: string;
+  actor: string;
+  details: string;
+  createdAt: string;
+  textMessage: string;
+}
+
 function getString(val: unknown, fallback = ''): string {
   return typeof val === 'string' && val.trim() ? val.trim() : fallback;
 }
 
-function formatAlertMessage(payload: WebhookPayload): string | null {
+function buildAlertSummary(payload: WebhookPayload): AlertSummary | null {
   const eventType = (payload.type || '').toUpperCase();
   const table = payload.table || '';
   const record = payload.record || {};
@@ -23,7 +33,6 @@ function formatAlertMessage(payload: WebhookPayload): string | null {
 
   if (table === 'comments') {
     const status = getString(record.status, 'pending').toLowerCase();
-    // Only alert on pending comments awaiting Super Admin approval
     if (status && status !== 'pending') {
       return null;
     }
@@ -34,14 +43,22 @@ function formatAlertMessage(payload: WebhookPayload): string | null {
     const city = getString(record.city_id, 'chowdepalle');
     const createdAt = getString(record.created_at, new Date().toISOString());
 
-    return [
-      '🔔 *ManaCity: New Comment Pending Approval*',
-      `• *City:* ${city}`,
-      `• *Section:* ${section}`,
-      `• *Author:* ${author}`,
-      `• *Comment:* "${message}"`,
-      `• *Time:* ${createdAt}`,
-    ].join('\n');
+    return {
+      kindLabel: 'New Comment Pending Approval',
+      city,
+      section,
+      actor: author,
+      details: message,
+      createdAt,
+      textMessage: [
+        '🔔 *ManaCity: New Comment Pending Approval*',
+        `• *City:* ${city}`,
+        `• *Section:* ${section}`,
+        `• *Author:* ${author}`,
+        `• *Comment:* "${message}"`,
+        `• *Time:* ${createdAt}`,
+      ].join('\n'),
+    };
   }
 
   if (table === 'pending_admin_changes') {
@@ -53,10 +70,7 @@ function formatAlertMessage(payload: WebhookPayload): string | null {
     const submitter = getString(record.submitted_by_name, 'Section Admin');
     const action = getString(record.action, 'update').toUpperCase();
     const section = getString(record.section, 'leaders');
-    const city = getString(
-      record.city_id || nestedPayload.city_id,
-      'chowdepalle'
-    );
+    const city = getString(record.city_id || nestedPayload.city_id, 'chowdepalle');
     const title = getString(
       nestedPayload.title ||
         nestedPayload.name ||
@@ -65,26 +79,37 @@ function formatAlertMessage(payload: WebhookPayload): string | null {
       section
     );
     const createdAt = getString(record.created_at, new Date().toISOString());
+    const details = `${action} — ${title}`;
 
-    return [
-      '🛡️ *ManaCity: Section Admin Submission*',
-      `• *City:* ${city}`,
-      `• *Section:* ${section}`,
-      `• *Action:* ${action}`,
-      `• *Submitted By:* ${submitter}`,
-      `• *Item:* ${title}`,
-      `• *Time:* ${createdAt}`,
-    ].join('\n');
+    return {
+      kindLabel: 'Section Admin Submission',
+      city,
+      section,
+      actor: submitter,
+      details,
+      createdAt,
+      textMessage: [
+        '🛡️ *ManaCity: Section Admin Submission*',
+        `• *City:* ${city}`,
+        `• *Section:* ${section}`,
+        `• *Action:* ${action}`,
+        `• *Submitted By:* ${submitter}`,
+        `• *Item:* ${title}`,
+        `• *Time:* ${createdAt}`,
+      ].join('\n'),
+    };
   }
 
   return null;
 }
 
-async function sendWhatsAppMessage(text: string): Promise<void> {
+async function sendWhatsAppAlert(alert: AlertSummary): Promise<void> {
   const token = Deno.env.get('WHATSAPP_ACCESS_TOKEN');
   const phoneNumberId = Deno.env.get('WHATSAPP_PHONE_NUMBER_ID');
-  const recipientPhone = Deno.env.get('SUPER_ADMIN_WHATSAPP_TO'); // E.g., 919876543210 (no '+' sign)
+  const recipientPhone = Deno.env.get('SUPER_ADMIN_WHATSAPP_TO');
   const graphVersion = Deno.env.get('WHATSAPP_GRAPH_VERSION') || 'v27.0';
+  const templateName = Deno.env.get('WHATSAPP_TEMPLATE_NAME') || '';
+  const templateLang = Deno.env.get('WHATSAPP_TEMPLATE_LANG') || 'en';
 
   if (!token || !phoneNumberId || !recipientPhone) {
     throw new Error(
@@ -94,21 +119,44 @@ async function sendWhatsAppMessage(text: string): Promise<void> {
 
   const url = `https://graph.facebook.com/${graphVersion}/${phoneNumberId}/messages`;
 
+  const body = templateName
+    ? {
+        messaging_product: 'whatsapp',
+        to: recipientPhone,
+        type: 'template',
+        template: {
+          name: templateName,
+          language: { code: templateLang },
+          components: [
+            {
+              type: 'body',
+              parameters: [
+                { type: 'text', text: alert.kindLabel },
+                { type: 'text', text: `${alert.city} / ${alert.section}` },
+                { type: 'text', text: alert.actor },
+                { type: 'text', text: alert.details },
+              ],
+            },
+          ],
+        },
+      }
+    : {
+        messaging_product: 'whatsapp',
+        to: recipientPhone,
+        type: 'text',
+        text: {
+          preview_url: false,
+          body: alert.textMessage,
+        },
+      };
+
   const response = await fetch(url, {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${token}`,
       'Content-Type': 'application/json',
     },
-    body: JSON.stringify({
-      messaging_product: 'whatsapp',
-      to: recipientPhone,
-      type: 'text',
-      text: {
-        preview_url: false,
-        body: text,
-      },
-    }),
+    body: JSON.stringify(body),
   });
 
   if (!response.ok) {
@@ -125,7 +173,6 @@ serve(async (req: Request) => {
     });
   }
 
-  // Optional shared webhook secret check if configured in Supabase secrets
   const expectedSecret = Deno.env.get('WEBHOOK_SHARED_SECRET');
   if (expectedSecret) {
     const providedSecret =
@@ -140,16 +187,16 @@ serve(async (req: Request) => {
 
   try {
     const payload = (await req.json()) as WebhookPayload;
-    const alertText = formatAlertMessage(payload);
+    const alert = buildAlertSummary(payload);
 
-    if (!alertText) {
+    if (!alert) {
       return new Response(
         JSON.stringify({ ok: true, skipped: true, reason: 'Event or status does not require alert' }),
         { status: 200, headers: { 'Content-Type': 'application/json' } }
       );
     }
 
-    await sendWhatsAppMessage(alertText);
+    await sendWhatsAppAlert(alert);
 
     return new Response(JSON.stringify({ ok: true, sent: true }), {
       status: 200,
