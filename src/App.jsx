@@ -23,7 +23,10 @@ import {
   insertCityToDb,
   updateCityInDb,
 } from './services/dataService';
-import { notifySuperAdminWhatsApp } from './services/whatsappNotify';
+import {
+  buildSuperAdminWhatsAppUrl,
+  notifySuperAdminWhatsApp,
+} from './services/whatsappNotify';
 import { supabase, isSupabaseConfigured } from './services/supabaseClient';
 
 const AdminDashboard = lazy(() => import('./admin/AdminDashboard'));
@@ -596,25 +599,32 @@ export default function App() {
         created_at: new Date().toISOString(),
       };
       setPendingAdminChanges((prev) => [changeObj, ...prev]);
+      const label =
+        itemWithCity.title ||
+        itemWithCity.name ||
+        itemWithCity.vegetable_name ||
+        itemWithCity.movie_name ||
+        section;
+      const waUrl = buildSuperAdminWhatsAppUrl({
+        requestType: `Section Admin ${action.toUpperCase()}`,
+        cityId: targetCityId,
+        section,
+        submittedBy: changeObj.submitted_by_name,
+        summary: `${label} (${section})`,
+      });
       try {
         await insertPendingAdminChangeToDb(changeObj);
-        const label =
-          itemWithCity.title ||
-          itemWithCity.name ||
-          itemWithCity.vegetable_name ||
-          itemWithCity.movie_name ||
-          section;
-        const wa = await notifySuperAdminWhatsApp({
+        notifySuperAdminWhatsApp({
           requestType: `Section Admin ${action.toUpperCase()}`,
           cityId: targetCityId,
           section,
           submittedBy: changeObj.submitted_by_name,
           summary: `${label} (${section})`,
           referenceId: changeObj.id,
-        });
+        }).catch(() => {});
         showToast(
           `Sent (${targetCityId}) to Super Admin for approval.`,
-          wa?.whatsappUrl || ''
+          waUrl
         );
       } catch (err) {
         showToast(`DB sync warning: ${err.message}`);
@@ -720,19 +730,26 @@ export default function App() {
         created_at: new Date().toISOString(),
       };
       setPendingAdminChanges((prev) => [changeObj, ...prev]);
+      const waUrl = buildSuperAdminWhatsAppUrl({
+        requestType: 'Section Admin DELETE',
+        cityId: targetCityId,
+        section,
+        submittedBy: changeObj.submitted_by_name,
+        summary: changeObj.payload.title,
+      });
       try {
         await insertPendingAdminChangeToDb(changeObj);
-        const wa = await notifySuperAdminWhatsApp({
+        notifySuperAdminWhatsApp({
           requestType: 'Section Admin DELETE',
           cityId: targetCityId,
           section,
           submittedBy: changeObj.submitted_by_name,
           summary: changeObj.payload.title,
           referenceId: changeObj.id,
-        });
+        }).catch(() => {});
         showToast(
           'Delete request sent to Super Admin for approval.',
-          wa?.whatsappUrl || ''
+          waUrl
         );
       } catch (err) {
         showToast(`DB sync warning: ${err.message}`);
@@ -868,6 +885,13 @@ export default function App() {
       created_at: new Date().toISOString(),
     };
     setWishRequests((prev) => [wishObj, ...prev]);
+    const waUrl = buildSuperAdminWhatsAppUrl({
+      requestType: 'Wish & Payment Approval',
+      cityId: targetCity,
+      section: 'wishes',
+      submittedBy: wishObj.sender_name || 'Visitor',
+      summary: `${wishObj.title || 'Wish'} (${wishObj.category || 'Wish'})`,
+    });
     await insertWishRequestToDb(wishObj);
     notifySuperAdminWhatsApp({
       requestType: 'Wish & Payment Approval',
@@ -878,7 +902,8 @@ export default function App() {
       referenceId: wishObj.id,
     }).catch(() => {});
     showToast(
-      'Successfully submitted! You will get a response in a few minutes once verified.'
+      'Successfully submitted! You will get a response in a few minutes once verified.',
+      waUrl
     );
   };
 
@@ -955,6 +980,14 @@ export default function App() {
       created_at: new Date().toISOString(),
     };
 
+    const waUrl = buildSuperAdminWhatsAppUrl({
+      requestType: 'Comment Approval',
+      cityId: targetCity,
+      section: targetSection,
+      submittedBy: cleanName,
+      summary: `${cleanName}: "${cleanMsg}"`,
+    });
+
     setComments((prev) => [cmtObj, ...prev]);
     insertCommentToDb(cmtObj).catch(console.error);
     notifySuperAdminWhatsApp({
@@ -965,6 +998,7 @@ export default function App() {
       summary: `${cleanName}: "${cleanMsg}"`,
       referenceId: cmtObj.id,
     }).catch(() => {});
+    showToast('Comment submitted for approval.', waUrl);
   };
 
   const handleApproveComment = (id) => {
@@ -1129,34 +1163,28 @@ export default function App() {
   const isChowdepalle = (currentCity?.id || selectedCityId) === 'chowdepalle';
   const activeHeroPhoto =
     currentCity?.hero_photo || (isChowdepalle ? CHOWDEPALLE_HERO_PHOTO : '');
-  const activeAboutByLang = useMemo(() => {
-    const enHeading =
-      currentCity?.about_heading_en ||
-      (isChowdepalle
-        ? CHOWDEPALLE_ABOUT.en.heading
-        : `About ${getCityDisplayName(currentCity, 'en')}`);
-    const enSummary =
-      currentCity?.about_en ||
-      (isChowdepalle
-        ? CHOWDEPALLE_ABOUT.en.summary
-        : `Local updates, leaders, news, and community info for ${getCityDisplayName(currentCity, 'en')}.`);
-
-    const teHeading =
-      currentCity?.about_heading_te ||
-      (isChowdepalle
-        ? CHOWDEPALLE_ABOUT.te.heading
-        : `${getCityDisplayName(currentCity, 'te')} గురించి`);
-    const teSummary =
-      currentCity?.about_te ||
-      (isChowdepalle
-        ? CHOWDEPALLE_ABOUT.te.summary
-        : `${getCityDisplayName(currentCity, 'te')} స్థానిక సమాచారం మరియు అప్‌డేట్స్.`);
-
-    return {
-      en: { heading: enHeading, summary: enSummary },
-      te: { heading: teHeading, summary: teSummary },
-    };
-  }, [currentCity, isChowdepalle]);
+  const activeAbout = {
+    heading:
+      lang === 'te'
+        ? currentCity?.about_heading_te ||
+          (isChowdepalle
+            ? CHOWDEPALLE_ABOUT.te.heading
+            : `${getCityDisplayName(currentCity, 'te')} గురించి`)
+        : currentCity?.about_heading_en ||
+          (isChowdepalle
+            ? CHOWDEPALLE_ABOUT.en.heading
+            : `About ${getCityDisplayName(currentCity, 'en')}`),
+    summary:
+      lang === 'te'
+        ? currentCity?.about_te ||
+          (isChowdepalle
+            ? CHOWDEPALLE_ABOUT.te.summary
+            : `${getCityDisplayName(currentCity, 'te')} స్థానిక సమాచారం మరియు అప్‌డేట్స్.`)
+        : currentCity?.about_en ||
+          (isChowdepalle
+            ? CHOWDEPALLE_ABOUT.en.summary
+            : `Local updates, leaders, news, and community info for ${getCityDisplayName(currentCity, 'en')}.`),
+  };
 
   return (
     <div
@@ -1267,7 +1295,7 @@ export default function App() {
             wishingCosts={WISHING_COSTS}
             lang={lang}
             heroPhoto={activeHeroPhoto}
-            aboutChowdepalle={activeAboutByLang}
+            aboutChowdepalle={activeAbout}
             getCityDisplayName={(c) => getCityDisplayName(c, lang)}
             getStateDisplayName={(st) => getStateDisplayName(st, lang)}
             getSectionDisplayName={(sec) => getSectionDisplayName(sec, lang)}
