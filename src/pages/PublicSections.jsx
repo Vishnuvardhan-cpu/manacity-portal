@@ -15,7 +15,12 @@ import {
   Layers,
   Users,
   Sparkles,
+  ImagePlus,
+  ShieldCheck,
+  X,
+  Share2,
 } from 'lucide-react';
+import { uploadPhotos } from '../services/dataService';
 
 const DEFAULT_HERO_PHOTO =
   'https://images.unsplash.com/photo-1506744038136-46273834b3fb?auto=format&fit=crop&w=1400&q=80';
@@ -47,23 +52,31 @@ const COPY = {
     viewAllLeaders: 'All Political Leaders',
     recentWishes: 'Community Wishes',
     latestNews: 'Local News',
-    sendWishModalTitle: 'Send Community Wish (WhatsApp & Scanner)',
+    sendWishModalTitle: 'Send Community Wish (Photos & Scanner)',
+    sendWishModalSub:
+      'Add wish photos for the public card and upload your payment screenshot separately for quick verification.',
     categoryLabel: 'Occasion / Category',
     titleLabel: 'Wish Headline / Name',
+    titlePlaceholder: 'e.g., Happy Birthday / Wedding Wishes',
     descLabel: 'Wish Message',
+    descPlaceholder: 'Write your greeting message...',
     senderLabel: 'Your Name',
     contactLabel: 'Phone / WhatsApp',
-    scannerLabel: 'Upload Payment Scanner Screenshot',
+    wishPhotosLabel: 'Wish Photos (Shown on Public Card — up to 3)',
+    wishPhotosHint: 'These photos will appear publicly once approved.',
+    scannerLabel: 'Payment Scanner Screenshot (Private Verification)',
+    scannerHint: 'Used only by admin to verify payment; never shown on public wish cards.',
     submitWish: 'Submit Wish Request',
-    submittingWish: 'Submitting...',
+    submittingWish: 'Uploading & Submitting...',
     wishSuccessTitle: 'Successfully Submitted!',
     wishSuccessMessage:
-      'Your wish request has been received. You will get a response in a few minutes after verification.',
+      'Your wish request and photos have been received. You will get a response in a few minutes after verification.',
     whatsappShare: 'Share on WhatsApp',
     close: 'Close',
     commentsHeading: 'Community Comments',
     commentPlaceholder: 'Write a comment for admin approval...',
     postComment: 'Submit Comment',
+    noWishes: 'No wishes published for this town yet. Click "Send Wish" to share one!',
   },
   te: {
     badge: 'అధికారిక కమ్యూనిటీ హబ్',
@@ -78,23 +91,31 @@ const COPY = {
     viewAllLeaders: 'నాయకులందరూ',
     recentWishes: 'శుభాకాంక్షలు',
     latestNews: 'స్థానిక వార్తలు',
-    sendWishModalTitle: 'శుభాకాంక్షలు పంపండి (WhatsApp & Scanner)',
+    sendWishModalTitle: 'శుభాకాంక్షలు పంపండి (ఫోటోలు & స్కానర్)',
+    sendWishModalSub:
+      'పబ్లిక్ కార్డ్ కోసం శుభాకాంక్షల ఫోటోలు మరియు పేమెంట్ నిర్ధారణ కోసం స్కానర్ స్క్రీన్‌షాట్ వేర్వేరుగా అప్‌లోడ్ చేయండి.',
     categoryLabel: 'సందర్భం / విభాగం',
     titleLabel: 'శుభాకాంక్ష శీర్షిక / పేరు',
+    titlePlaceholder: 'ఉదా: పుట్టినరోజు / పెళ్లి శుభాకాంక్షలు',
     descLabel: 'సందేశం',
+    descPlaceholder: 'మీ శుభాకాంక్ష సందేశాన్ని రాయండి...',
     senderLabel: 'మీ పేరు',
     contactLabel: 'ఫోన్ / WhatsApp',
-    scannerLabel: 'పేమెంట్ స్కానర్ స్క్రీన్‌షాట్ అప్‌లోడ్ చేయండి',
+    wishPhotosLabel: 'శుభాకాంక్షల ఫోటోలు (పబ్లిక్ కార్డ్‌లో కనిపిస్తాయి — గరిష్టంగా 3)',
+    wishPhotosHint: 'అడ్మిన్ ఆమోదించిన తర్వాత ఈ ఫోటోలు అందరికీ కనిపిస్తాయి.',
+    scannerLabel: 'పేమెంట్ స్కానర్ స్క్రీన్‌షాట్ (పరిశీలన కోసం మాత్రమే)',
+    scannerHint: 'పేమెంట్ నిర్ధారణ కోసం అడ్మిన్ మాత్రమే చూస్తారు; పబ్లిక్ కార్డ్‌లో కనిపించదు.',
     submitWish: 'రిక్వెస్ట్ పంపండి',
-    submittingWish: 'పంపుతోంది...',
+    submittingWish: 'అప్‌లోడ్ చేస్తోంది...',
     wishSuccessTitle: 'విజయవంతంగా సమర్పించబడింది!',
     wishSuccessMessage:
-      'మీ శుభాకాంక్ష రిక్వెస్ట్ అందింది. పరిశీలన తర్వాత కొన్ని నిమిషాల్లో మీకు స్పందన అందుతుంది.',
+      'మీ శుభాకాంక్ష రిక్వెస్ట్ మరియు ఫోటోలు అందాయి. పరిశీలన తర్వాత కొన్ని నిమిషాల్లో మీకు స్పందన అందుతుంది.',
     whatsappShare: 'WhatsApp లో పంపండి',
     close: 'మూసివేయండి',
     commentsHeading: 'కమ్యూనిటీ కామెంట్స్',
     commentPlaceholder: 'అడ్మిన్ ఆమోదం కోసం కామెంట్ రాయండి...',
     postComment: 'కామెంట్ పంపండి',
+    noWishes: 'ఈ ఊరికి ఇంకా శుభాకాంక్షలు ప్రచురించబడలేదు. పంపడానికి "శుభాకాంక్షలు పంపండి" క్లిక్ చేయండి.',
   },
 };
 
@@ -106,6 +127,25 @@ const EMPTY_WISH_FORM = {
   contact: '',
   payment_screenshot: '',
 };
+
+function getItemPhotos(item) {
+  if (!item) return [];
+  if (Array.isArray(item.photos) && item.photos.length > 0) {
+    return item.photos.filter(Boolean);
+  }
+  if (typeof item.photos === 'string' && item.photos.trim()) {
+    try {
+      const parsed = JSON.parse(item.photos);
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        return parsed.filter(Boolean);
+      }
+    } catch {
+      return [item.photos.trim()];
+    }
+  }
+  if (item.photo) return [item.photo];
+  return [];
+}
 
 function TrendBadge({ trend }) {
   if (trend === 'up') {
@@ -165,6 +205,9 @@ export default function PublicSections({
 
   const [wishModalOpen, setWishModalOpen] = useState(false);
   const [wishForm, setWishForm] = useState(EMPTY_WISH_FORM);
+  const [wishPhotoFiles, setWishPhotoFiles] = useState([]);
+  const [wishPhotoPreviews, setWishPhotoPreviews] = useState([]);
+  const [scannerPreviewName, setScannerPreviewName] = useState('');
   const [submittingWish, setSubmittingWish] = useState(false);
   const [wishSubmitted, setWishSubmitted] = useState(false);
 
@@ -184,6 +227,12 @@ export default function PublicSections({
     (c) => c.status === 'approved' && (!c.section || c.section === activeTab)
   );
 
+  const resetWishUploads = () => {
+    setWishPhotoFiles([]);
+    setWishPhotoPreviews([]);
+    setScannerPreviewName('');
+  };
+
   const openWishModal = () => {
     setWishSubmitted(false);
     setSubmittingWish(false);
@@ -194,12 +243,40 @@ export default function PublicSections({
     setWishSubmitted(false);
     setSubmittingWish(false);
     setWishForm(EMPTY_WISH_FORM);
+    resetWishUploads();
     setWishModalOpen(false);
+  };
+
+  const handleWishPhotosChange = (e) => {
+    const selected = Array.from(e.target.files || []).slice(0, 3);
+    if (selected.length === 0) return;
+
+    setWishPhotoFiles((prev) => [...prev, ...selected].slice(0, 3));
+
+    selected.forEach((file) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const dataUrl = String(reader.result || '');
+        if (!dataUrl) return;
+        setWishPhotoPreviews((prev) =>
+          prev.length < 3 ? [...prev, { name: file.name, url: dataUrl }] : prev
+        );
+      };
+      reader.readAsDataURL(file);
+    });
+
+    e.target.value = '';
+  };
+
+  const handleRemoveWishPhoto = (indexToRemove) => {
+    setWishPhotoFiles((prev) => prev.filter((_, idx) => idx !== indexToRemove));
+    setWishPhotoPreviews((prev) => prev.filter((_, idx) => idx !== indexToRemove));
   };
 
   const handleScannerFileChange = (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    setScannerPreviewName(file.name);
     const reader = new FileReader();
     reader.onload = () => {
       setWishForm((prev) => ({ ...prev, payment_screenshot: String(reader.result || '') }));
@@ -212,12 +289,20 @@ export default function PublicSections({
     if (submittingWish) return;
     setSubmittingWish(true);
     try {
+      let uploadedWishPhotos = [];
+      if (wishPhotoFiles.length > 0) {
+        uploadedWishPhotos = await uploadPhotos(wishPhotoFiles, 'wishes');
+      }
+
       await onSubmitWishRequest?.({
         ...wishForm,
+        photos: uploadedWishPhotos,
         city_id: (city?.id || 'chowdepalle').toLowerCase(),
         status: 'pending_payment_verification',
       });
+
       setWishForm(EMPTY_WISH_FORM);
+      resetWishUploads();
       setWishSubmitted(true);
     } catch (err) {
       alert(err?.message || 'Failed to submit wish request.');
@@ -240,9 +325,11 @@ export default function PublicSections({
     setTimeout(() => setCommentSubmitted(false), 3000);
   };
 
-  const openWhatsAppWish = () => {
+  const openWhatsAppWish = (customWish = null) => {
+    const headline = customWish?.title || wishForm.title || '';
+    const msg = customWish?.description || wishForm.description || '';
     const text = encodeURIComponent(
-      `Hello ManaCity (${cityName}), I want to submit a wish in ${cityName}: ${wishForm.title || ''} - ${wishForm.description || ''}`
+      `ManaCity (${cityName}) — ${headline}${msg ? `: ${msg}` : ''}`
     );
     window.open(`https://wa.me/?text=${text}`, '_blank', 'noopener,noreferrer');
   };
@@ -250,7 +337,7 @@ export default function PublicSections({
   const renderLeaderCards = (items) => (
     <div className="grid-2">
       {items.map((leader, idx) => {
-        const photos = leader.photos?.length ? leader.photos : leader.photo ? [leader.photo] : [];
+        const photos = getItemPhotos(leader);
         return (
           <div key={leader.id || idx} className="card">
             {photos[0] && (
@@ -292,6 +379,101 @@ export default function PublicSections({
       })}
     </div>
   );
+
+  const renderWishCard = (item) => {
+    const itemPhotos = getItemPhotos(item);
+    return (
+      <div key={item.id} className="card" style={{ justifyContent: 'space-between' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.6rem' }}>
+          {itemPhotos.length === 1 && (
+            <img
+              src={itemPhotos[0]}
+              alt={item.title || 'Wish photo'}
+              style={{
+                width: '100%',
+                height: '220px',
+                objectFit: 'cover',
+                borderRadius: '12px',
+                cursor: 'pointer',
+              }}
+              onClick={() => onOpenLightbox?.(itemPhotos, 0)}
+            />
+          )}
+
+          {itemPhotos.length > 1 && (
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(110px, 1fr))',
+                gap: '0.45rem',
+              }}
+            >
+              {itemPhotos.map((src, pIdx) => (
+                <img
+                  key={`${item.id}-p-${pIdx}`}
+                  src={src}
+                  alt={`${item.title || 'Wish'} ${pIdx + 1}`}
+                  style={{
+                    width: '100%',
+                    height: '150px',
+                    objectFit: 'cover',
+                    borderRadius: '10px',
+                    cursor: 'pointer',
+                  }}
+                  onClick={() => onOpenLightbox?.(itemPhotos, pIdx)}
+                />
+              ))}
+            </div>
+          )}
+
+          <div
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              gap: '0.5rem',
+              flexWrap: 'wrap',
+            }}
+          >
+            <span className="badge badge-pink">{item.category || 'Greeting'}</span>
+            {item.sender_name && (
+              <span style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--text-secondary)' }}>
+                — {item.sender_name}
+              </span>
+            )}
+          </div>
+
+          <h3>{item.title}</h3>
+          <p style={{ fontSize: '0.9rem', color: 'var(--text-secondary)', lineHeight: 1.55 }}>
+            {item.description}
+          </p>
+        </div>
+
+        <div
+          style={{
+            marginTop: '0.5rem',
+            paddingTop: '0.65rem',
+            borderTop: '1px solid var(--border-color)',
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            gap: '0.5rem',
+          }}
+        >
+          <span style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
+            {cityName}
+          </span>
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={() => openWhatsAppWish(item)}
+          >
+            <Share2 size={13} /> WhatsApp
+          </button>
+        </div>
+      </div>
+    );
+  };
 
   return (
     <section>
@@ -438,12 +620,43 @@ export default function PublicSections({
                     : 'Use "Send Wish" above to post community greetings.'}
                 </p>
               ) : (
-                wishes.slice(0, 3).map((item) => (
-                  <div key={item.id} style={{ borderTop: '1px solid var(--border-color)', paddingTop: '0.6rem' }}>
-                    <strong>{item.title}</strong>
-                    <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>{item.description}</p>
-                  </div>
-                ))
+                wishes.slice(0, 3).map((item) => {
+                  const pList = getItemPhotos(item);
+                  return (
+                    <div
+                      key={item.id}
+                      style={{
+                        borderTop: '1px solid var(--border-color)',
+                        paddingTop: '0.65rem',
+                        display: 'flex',
+                        gap: '0.65rem',
+                        alignItems: 'center',
+                      }}
+                    >
+                      {pList[0] && (
+                        <img
+                          src={pList[0]}
+                          alt={item.title}
+                          style={{
+                            width: '54px',
+                            height: '54px',
+                            objectFit: 'cover',
+                            borderRadius: '8px',
+                            flexShrink: 0,
+                            cursor: 'pointer',
+                          }}
+                          onClick={() => onOpenLightbox?.(pList, 0)}
+                        />
+                      )}
+                      <div>
+                        <strong>{item.title}</strong>
+                        <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
+                          {item.description}
+                        </p>
+                      </div>
+                    </div>
+                  );
+                })
               )}
             </div>
           </div>
@@ -477,18 +690,14 @@ export default function PublicSections({
               <Heart size={15} /> {t.sendWish}
             </button>
           </div>
-          <div className="grid-2">
-            {wishes.map((item) => (
-              <div key={item.id} className="card">
-                <span className="badge badge-pink">{item.category || 'Greeting'}</span>
-                <h3>{item.title}</h3>
-                <p style={{ fontSize: '0.9rem', color: 'var(--text-secondary)' }}>{item.description}</p>
-                {item.sender_name && (
-                  <p style={{ fontSize: '0.82rem', fontWeight: 700 }}>— {item.sender_name}</p>
-                )}
-              </div>
-            ))}
-          </div>
+
+          {wishes.length === 0 ? (
+            <div className="card">
+              <p style={{ fontSize: '0.92rem', color: 'var(--text-secondary)' }}>{t.noWishes}</p>
+            </div>
+          ) : (
+            <div className="grid-2">{wishes.map(renderWishCard)}</div>
+          )}
         </div>
       )}
 
@@ -496,19 +705,29 @@ export default function PublicSections({
         <div>
           <h2 style={{ marginBottom: '1rem' }}>{sectionTitle('news', 'Local News')}</h2>
           <div className="grid-2">
-            {news.map((item) => (
-              <div key={item.id} className="card">
-                {item.photo && (
-                  <img
-                    src={item.photo}
-                    alt={item.title}
-                    style={{ width: '100%', height: '180px', objectFit: 'cover', borderRadius: '10px' }}
-                  />
-                )}
-                <h3>{item.title}</h3>
-                <p style={{ fontSize: '0.9rem', color: 'var(--text-secondary)' }}>{item.description}</p>
-              </div>
-            ))}
+            {news.map((item) => {
+              const pList = getItemPhotos(item);
+              return (
+                <div key={item.id} className="card">
+                  {pList[0] && (
+                    <img
+                      src={pList[0]}
+                      alt={item.title}
+                      style={{
+                        width: '100%',
+                        height: '180px',
+                        objectFit: 'cover',
+                        borderRadius: '10px',
+                        cursor: 'pointer',
+                      }}
+                      onClick={() => onOpenLightbox?.(pList, 0)}
+                    />
+                  )}
+                  <h3>{item.title}</h3>
+                  <p style={{ fontSize: '0.9rem', color: 'var(--text-secondary)' }}>{item.description}</p>
+                </div>
+              );
+            })}
           </div>
         </div>
       )}
@@ -693,8 +912,15 @@ export default function PublicSections({
 
       {wishModalOpen && (
         <div className="modal-backdrop" onClick={closeWishModal}>
-          <div className="modal-box" onClick={(e) => e.stopPropagation()}>
-            <h3 style={{ marginBottom: '0.9rem' }}>{t.sendWishModalTitle}</h3>
+          <div
+            className="modal-box"
+            style={{ maxWidth: '560px', maxHeight: '90vh', overflowY: 'auto' }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3 style={{ marginBottom: '0.25rem' }}>{t.sendWishModalTitle}</h3>
+            <p style={{ fontSize: '0.84rem', color: 'var(--text-secondary)', marginBottom: '0.9rem' }}>
+              {t.sendWishModalSub}
+            </p>
 
             {wishSubmitted ? (
               <div style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
@@ -730,6 +956,7 @@ export default function PublicSections({
                   <label className="form-label">{t.titleLabel}</label>
                   <input
                     className="form-input"
+                    placeholder={t.titlePlaceholder}
                     value={wishForm.title}
                     onChange={(e) => setWishForm({ ...wishForm, title: e.target.value })}
                     required
@@ -740,6 +967,7 @@ export default function PublicSections({
                   <label className="form-label">{t.descLabel}</label>
                   <textarea
                     className="form-textarea"
+                    placeholder={t.descPlaceholder}
                     value={wishForm.description}
                     onChange={(e) => setWishForm({ ...wishForm, description: e.target.value })}
                     required
@@ -766,15 +994,131 @@ export default function PublicSections({
                   </div>
                 </div>
 
-                <div className="form-group">
-                  <label className="form-label" style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
-                    <QrCode size={15} /> {t.scannerLabel}
+                {/* Option 1: Wish Photos (Public Card) */}
+                <div
+                  className="form-group"
+                  style={{
+                    padding: '0.75rem',
+                    borderRadius: '12px',
+                    border: '1px solid var(--border-color)',
+                    backgroundColor: '#fff7ed',
+                  }}
+                >
+                  <label
+                    className="form-label"
+                    style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', marginBottom: '0.25rem' }}
+                  >
+                    <ImagePlus size={15} color="#ea580c" /> {t.wishPhotosLabel}
                   </label>
-                  <input type="file" accept="image/*" onChange={handleScannerFileChange} />
+                  <p style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', marginBottom: '0.5rem' }}>
+                    {t.wishPhotosHint}
+                  </p>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    multiple
+                    onChange={handleWishPhotosChange}
+                  />
+
+                  {wishPhotoPreviews.length > 0 && (
+                    <div
+                      style={{
+                        display: 'flex',
+                        gap: '0.5rem',
+                        flexWrap: 'wrap',
+                        marginTop: '0.65rem',
+                      }}
+                    >
+                      {wishPhotoPreviews.map((p, idx) => (
+                        <div
+                          key={`${p.name}-${idx}`}
+                          style={{ position: 'relative', width: '74px', height: '74px' }}
+                        >
+                          <img
+                            src={p.url}
+                            alt={p.name}
+                            style={{
+                              width: '74px',
+                              height: '74px',
+                              objectFit: 'cover',
+                              borderRadius: '8px',
+                              border: '1px solid #fdba74',
+                            }}
+                          />
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveWishPhoto(idx)}
+                            aria-label="Remove photo"
+                            style={{
+                              position: 'absolute',
+                              top: '-6px',
+                              right: '-6px',
+                              width: '20px',
+                              height: '20px',
+                              borderRadius: '999px',
+                              border: 'none',
+                              background: '#0f172a',
+                              color: '#ffffff',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              cursor: 'pointer',
+                            }}
+                          >
+                            <X size={12} />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
 
-                <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.5rem' }}>
-                  <button type="button" className="btn btn-secondary btn-sm" onClick={openWhatsAppWish}>
+                {/* Option 2: Payment Scanner Screenshot (Private Admin Verification) */}
+                <div
+                  className="form-group"
+                  style={{
+                    padding: '0.75rem',
+                    borderRadius: '12px',
+                    border: '1px solid var(--border-color)',
+                    backgroundColor: '#f8fafc',
+                  }}
+                >
+                  <label
+                    className="form-label"
+                    style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', marginBottom: '0.25rem' }}
+                  >
+                    <QrCode size={15} color="#0f172a" /> {t.scannerLabel}
+                  </label>
+                  <p
+                    style={{
+                      fontSize: '0.78rem',
+                      color: 'var(--text-secondary)',
+                      marginBottom: '0.5rem',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '0.3rem',
+                    }}
+                  >
+                    <ShieldCheck size={14} /> {t.scannerHint}
+                  </p>
+                  <input type="file" accept="image/*" onChange={handleScannerFileChange} />
+                  {scannerPreviewName && (
+                    <p style={{ fontSize: '0.78rem', fontWeight: 600, marginTop: '0.35rem' }}>
+                      Selected: {scannerPreviewName}
+                    </p>
+                  )}
+                </div>
+
+                <div
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    flexWrap: 'wrap',
+                    gap: '0.5rem',
+                    marginTop: '0.5rem',
+                  }}
+                >
+                  <button type="button" className="btn btn-secondary btn-sm" onClick={() => openWhatsAppWish()}>
                     <MessageCircle size={15} /> {t.whatsappShare}
                   </button>
 
