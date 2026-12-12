@@ -422,7 +422,7 @@ export default function App() {
     };
   }, []);
 
-  // Supabase Realtime listeners for new comments and section-admin submissions
+  // Supabase Realtime listeners for comments and section-admin submissions
   useEffect(() => {
     if (!isSupabaseConfigured || !supabase) return;
 
@@ -455,6 +455,31 @@ export default function App() {
       )
       .on(
         'postgres_changes',
+        { event: 'UPDATE', schema: 'public', table: 'comments' },
+        (payload) => {
+          const updatedRow = payload?.new;
+          if (!updatedRow?.id) return;
+
+          setComments((prev) => {
+            const exists = prev.some((c) => String(c.id) === String(updatedRow.id));
+            if (!exists) return [updatedRow, ...prev];
+            return prev.map((c) =>
+              String(c.id) === String(updatedRow.id) ? { ...c, ...updatedRow } : c
+            );
+          });
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: 'DELETE', schema: 'public', table: 'comments' },
+        (payload) => {
+          const deletedId = payload?.old?.id;
+          if (!deletedId) return;
+          setComments((prev) => prev.filter((c) => String(c.id) !== String(deletedId)));
+        }
+      )
+      .on(
+        'postgres_changes',
         { event: 'INSERT', schema: 'public', table: 'pending_admin_changes' },
         (payload) => {
           const newChg = payload?.new;
@@ -482,6 +507,15 @@ export default function App() {
             section: targetSec,
             targetTab: 'admin',
           });
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: 'DELETE', schema: 'public', table: 'pending_admin_changes' },
+        (payload) => {
+          const deletedId = payload?.old?.id;
+          if (!deletedId) return;
+          setPendingAdminChanges((prev) => prev.filter((c) => String(c.id) !== String(deletedId)));
         }
       )
       .subscribe();
