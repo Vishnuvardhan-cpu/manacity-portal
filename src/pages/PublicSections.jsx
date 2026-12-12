@@ -272,11 +272,15 @@ export function PostCommentBox({
   const t = COPY[lang] || COPY.en;
   const [authorName, setAuthorName] = useState('');
   const [commentText, setCommentText] = useState('');
+  const [submittedNotice, setSubmittedNotice] = useState(false);
 
   if (!postId) return null;
 
-  const postComments = (comments || []).filter(
-    (c) => String(c.post_id || '') === String(postId) && c.status !== 'rejected'
+  const approvedComments = (comments || []).filter(
+    (c) =>
+      c &&
+      String(c.post_id || '') === String(postId) &&
+      c.status === 'approved'
   );
 
   const handleSubmit = (e) => {
@@ -295,6 +299,7 @@ export function PostCommentBox({
 
     setAuthorName('');
     setCommentText('');
+    setSubmittedNotice(true);
   };
 
   return (
@@ -334,7 +339,21 @@ export function PostCommentBox({
         </button>
       </form>
 
-      {postComments.length > 0 && (
+      {submittedNotice && (
+        <p
+          style={{
+            marginTop: '0.45rem',
+            fontSize: '0.8rem',
+            color: 'var(--text-secondary)',
+          }}
+        >
+          {lang === 'te'
+            ? 'అడ్మిన్ ఆమోదించిన తర్వాత మీ కామెంట్ కొన్ని నిమిషాల్లో కనిపిస్తుంది.'
+            : 'Your comment will update in a few minutes after admin approval.'}
+        </p>
+      )}
+
+      {approvedComments.length > 0 && (
         <div
           style={{
             marginTop: '0.6rem',
@@ -343,7 +362,7 @@ export function PostCommentBox({
             gap: '0.35rem',
           }}
         >
-          {postComments.map((c) => (
+          {approvedComments.map((c) => (
             <div
               key={c.id}
               style={{
