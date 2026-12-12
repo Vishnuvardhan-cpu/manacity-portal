@@ -74,7 +74,7 @@ const COPY = {
     whatsappShare: 'Share on WhatsApp',
     close: 'Close',
     commentsHeading: 'Community Comments',
-    commentPlaceholder: 'Write a comment for admin approval...',
+    commentPlaceholder: 'Write a comment',
     postComment: 'Submit Comment',
     noWishes: 'No wishes published for this town yet. Click "Send Wish" to share one!',
   },
