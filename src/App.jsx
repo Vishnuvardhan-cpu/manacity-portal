@@ -1,1185 +1,1035 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
-import Navbar from './components/Navbar';
-import PublicSections from './pages/PublicSections';
-import AdminDashboard from './admin/AdminDashboard';
-import LightboxModal from './components/LightboxModal';
-import {
-  INITIAL_CITIES,
-  INITIAL_POSTS,
-  INITIAL_PENDING_ADMIN_CHANGES,
-  INITIAL_WISH_REQUESTS,
-  INITIAL_COMMENTS,
-  INITIAL_ADMINS,
-} from './services/seedData';
-import {
-  computeExpiryDate,
-  fetchAllSupabaseData,
-  upsertSectionPostToDb,
-  deleteSectionPostFromDb,
-  insertPendingAdminChangeToDb,
-  resolvePendingAdminChangeInDb,
-  insertWishRequestToDb,
-  resolveWishRequestInDb,
-  insertCommentToDb,
-  updateCommentStatusInDb,
-  insertCityToDb,
-  updateCityInDb,
-} from './services/dataService';
-import { supabase, isSupabaseConfigured } from './services/supabaseClient';
+import React, { useEffect, useState, useCallback } from 'react';
+import { supabase } from './supabaseClient';
 
-export const CHOWDEPALLE_HERO_PHOTO =
-  'https://images.unsplash.com/photo-1506744038136-46273834b3fb?auto=format&fit=crop&w=1400&q=80';
-
-export const CHOWDEPALLE_ABOUT = {
-  en: {
-    heading: 'About Chowdepalle',
-    summary:
-      'Chowdepalle is a scenic mandal headquarters and Grama Panchayat (PIN 517257) in the Punganur Assembly constituency, surrounded by hills and connected by road to Punganur (~16 km), Madanapalle, Piler, and Chittoor. The town and surrounding villages are known for agriculture, community life, and the historic Abhishtada Mrutyunjayeswara Swamy Temple.',
-  },
-  te: {
-    heading: 'చౌడేపల్లె గురించి',
-    summary:
-      'చౌడేపల్లె పుంగనూరు నియోజకవర్గంలోని ఒక మండల కేంద్రం మరియు గ్రామ పంచాయతీ (పిన్ 517257). కొండల మధ్య ప్రశాంతమైన వాతావరణంలో ఉన్న ఈ ప్రాంతం పుంగనూరు (~16 కి.మీ), మదనపల్లె, పీలేరు, చిత్తూరు పట్టణాలకు రహదారి మార్గంలో అనుసంధానించబడి ఉంది. వ్యవసాయం, ప్రజాజీవనం మరియు ప్రసిద్ధ అభీష్టద మృత్యుంజయేశ్వర స్వామి ఆలయానికి ఇది ప్రసిద్ధి.',
-  },
-};
-
-const DEFAULT_SECTIONS = [
-  { id: 'home', label: 'Home', label_te: 'హోమ్', active: true, sort_order: 1 },
-  { id: 'leaders', label: 'Political Leaders', label_te: 'రాజకీయ నాయకులు', active: true, sort_order: 2 },
-  { id: 'wishes', label: 'Wishes & Greetings', label_te: 'శుభాకాంక్షలు', active: true, sort_order: 3 },
-  { id: 'news', label: 'Local News', label_te: 'స్థానిక వార్తలు', active: true, sort_order: 4 },
-  { id: 'market_rates', label: 'Vegetable Rates', label_te: 'కూరగాయల ధరలు', active: true, sort_order: 5 },
-  { id: 'cinema', label: 'Cinema', label_te: 'సినిమా', active: true, sort_order: 6 },
-  { id: 'businesses', label: 'Businesses', label_te: 'వ్యాపారాలు', active: true, sort_order: 7 },
-  { id: 'promotions', label: 'Promotions', label_te: 'ఆఫర్లు & ప్రమోషన్లు', active: true, sort_order: 8 },
-  { id: 'notices', label: 'Notices & Events', label_te: 'నోటీసులు & ఈవెంట్స్', active: true, sort_order: 9 },
+const SECTIONS = [
+  { id: 'home', label: 'Home' },
+  { id: 'leaders', label: 'Political Leaders' },
+  { id: 'news', label: 'Local News' },
+  { id: 'vegetables', label: 'Vegetable Rates' },
+  { id: 'wishes', label: 'Wishes & Greetings' },
+  { id: 'cinema', label: 'Cinema & Theatres' },
+  { id: 'businesses', label: 'Local Businesses' },
 ];
 
-const TELUGU_CITY_NAMES = {
-  palamaner: 'పలమనేరు',
-  chowdepalle: 'చౌడేపల్లె',
-  madanapalle: 'మదనపల్లె',
-  chittoor: 'చిత్తూరు',
-  tirupati: 'తిరుపతి',
-  punganur: 'పుంగనూరు',
-  kuppam: 'కుప్పం',
-  hyderabad: 'హైదరాబాద్',
-};
-
-const TELUGU_STATE_NAMES = {
-  'Andhra Pradesh': 'ఆంధ్రప్రదేశ్',
-  Telangana: 'తెలంగాణ',
-};
-
-const TELUGU_SECTION_LABELS = {
-  home: 'హోమ్',
-  leaders: 'రాజకీయ నాయకులు',
-  wishes: 'శుభాకాంక్షలు',
-  news: 'స్థానిక వార్తలు',
-  market_rates: 'కూరగాయల ధరలు',
-  cinema: 'సినిమా',
-  businesses: 'వ్యాపారాలు',
-  promotions: 'ఆఫర్లు & ప్రమోషన్లు',
-  notices: 'నోటీసులు & ఈవెంట్స్',
-};
-
-function getInitialUrlParams() {
-  if (typeof window === 'undefined') {
-    return { city: 'chowdepalle', tab: 'home', lang: 'en' };
-  }
-  const params = new URLSearchParams(window.location.search);
-  const rawCity = (params.get('city') || '').trim().toLowerCase();
-  const rawTab = (params.get('tab') || params.get('section') || '').trim().toLowerCase();
-  const rawLang = (params.get('lang') || '').trim().toLowerCase();
-
-  return {
-    city: rawCity || 'chowdepalle',
-    tab: rawTab || 'home',
-    lang: rawLang === 'te' ? 'te' : 'en',
-  };
-}
-
-export function getCityDisplayName(city, lang = 'en') {
-  if (!city) return '';
-  if (lang === 'te') {
-    const keyById = (city.id || '').trim().toLowerCase();
-    const keyByName = (city.name || '').trim().toLowerCase();
-    return (
-      city.name_te ||
-      TELUGU_CITY_NAMES[keyById] ||
-      TELUGU_CITY_NAMES[keyByName] ||
-      city.name
-    );
-  }
-  return city.name;
-}
-
-export function getStateDisplayName(stateName, lang = 'en') {
-  if (!stateName) return '';
-  if (lang === 'te') {
-    return TELUGU_STATE_NAMES[stateName] || stateName;
-  }
-  return stateName;
-}
-
-export function getSectionDisplayName(section, lang = 'en') {
-  if (!section) return '';
-  if (typeof section === 'string') {
-    return lang === 'te' ? TELUGU_SECTION_LABELS[section] || section : section;
-  }
-  if (lang === 'te') {
-    return section.label_te || TELUGU_SECTION_LABELS[section.id] || section.label;
-  }
-  return section.label;
-}
-
-function mapProfileToAdmin(profile, fallbackEmail = '', fallbackId = '') {
-  const role = profile?.role || 'none';
-  const section = profile?.assigned_section || '';
-  return {
-    id: profile?.id || fallbackId || `adm-${Date.now()}`,
-    name: profile?.full_name || fallbackEmail.split('@')[0] || 'Admin',
-    email: (profile?.email || fallbackEmail || '').trim().toLowerCase(),
-    role,
-    assigned_cities: ['all'],
-    assigned_sections:
-      role === 'super_admin' ? ['all'] : section ? [section] : [],
-    active: profile?.active ?? true,
-  };
-}
-
-async function extractFunctionError(fnError, fnData) {
-  if (fnData && typeof fnData === 'object' && fnData.error) {
-    return fnData.details ? `${fnData.error} (${fnData.details})` : fnData.error;
-  }
-
-  if (fnError?.context) {
-    try {
-      const cloned =
-        typeof fnError.context.clone === 'function'
-          ? fnError.context.clone()
-          : fnError.context;
-      const body = await cloned.json();
-      if (body?.error) {
-        return body.details ? `${body.error} (${body.details})` : body.error;
-      }
-      if (body?.message) {
-        return body.message;
-      }
-    } catch (_) {
-      try {
-        const text = await fnError.context.text();
-        if (text) return text;
-      } catch (_) {
-        // Ignore secondary read failure
-      }
-    }
-  }
-
-  return fnError?.message || 'Edge Function request failed';
-}
+const CITIES = ['Chowdepalle', 'Punganur', 'Madanapalle'];
 
 export default function App() {
-  const initialParams = useMemo(() => getInitialUrlParams(), []);
+  const initialParams = new URLSearchParams(window.location.search);
+  const initialCityParam = initialParams.get('city') || 'Chowdepalle';
+  const matchedCity =
+    CITIES.find((c) => c.toLowerCase() === initialCityParam.toLowerCase()) || 'Chowdepalle';
 
-  const [cities, setCities] = useState(INITIAL_CITIES);
-  const [selectedCityId, setSelectedCityId] = useState(initialParams.city);
-  const [activeTab, setActiveTab] = useState(initialParams.tab);
-  const [sections, setSections] = useState(DEFAULT_SECTIONS);
-  const [lang, setLang] = useState(initialParams.lang);
+  const [selectedCity, setSelectedCity] = useState(matchedCity);
+  const [activeTab, setActiveTab] = useState('home');
 
-  const [posts, setPosts] = useState(() => ({ ...INITIAL_POSTS }));
-  const [pendingAdminChanges, setPendingAdminChanges] = useState(INITIAL_PENDING_ADMIN_CHANGES);
-  const [wishRequests, setWishRequests] = useState(INITIAL_WISH_REQUESTS);
-  const [comments, setComments] = useState(INITIAL_COMMENTS);
-  const [admins, setAdmins] = useState(INITIAL_ADMINS);
-  const [currentAdmin, setCurrentAdmin] = useState(null);
-  const [toast, setToast] = useState('');
+  // Admin & Super Admin states (kept in memory only -> auto-logout on refresh)
+  const [isAdmin, setIsAdmin] = useState(false);
+  const [isSuperAdmin, setIsSuperAdmin] = useState(false);
+  const [showAdminLoginModal, setShowAdminLoginModal] = useState(false);
+  const [adminPasscode, setAdminPasscode] = useState('');
+  const [adminRoleChoice, setAdminRoleChoice] = useState('admin');
+  const [adminSectionFilter, setAdminSectionFilter] = useState('wishes');
 
-  const [lightboxPhotos, setLightboxPhotos] = useState([]);
-  const [lightboxIndex, setLightboxIndex] = useState(0);
+  // Data states
+  const [wishes, setWishes] = useState([]);
+  const [adminWishes, setAdminWishes] = useState([]);
+  const [posts, setPosts] = useState([]);
+  const [loadingData, setLoadingData] = useState(false);
 
-  const showToast = (msg) => {
-    setToast(msg);
-    setTimeout(() => setToast(''), 4000);
-  };
+  // User Wish Request Modal states
+  const [showWishModal, setShowWishModal] = useState(false);
+  const [wishCategory, setWishCategory] = useState('Congratulation');
+  const [wishHeadline, setWishHeadline] = useState('');
+  const [wishMessage, setWishMessage] = useState('');
+  const [wishSenderName, setWishSenderName] = useState('');
+  const [wishPhone, setWishPhone] = useState('');
+  const [wishScreenshot, setWishScreenshot] = useState(null);
+  const [isSubmittingWish, setIsSubmittingWish] = useState(false);
+  const [wishSubmittedSuccess, setWishSubmittedSuccess] = useState(false);
 
-  // Sync URL query string (?city=...&tab=...&lang=...) for sharing and SEO
-  const syncUrlQuery = useCallback((nextCityId, nextTab, nextLang, replace = false) => {
-    if (typeof window === 'undefined') return;
-    const url = new URL(window.location.href);
+  // Super Admin "Add New Post" Modal states
+  const [showAddPostModal, setShowAddPostModal] = useState(false);
+  const [postSection, setPostSection] = useState('leaders');
+  const [postTitle, setPostTitle] = useState('');
+  const [postParty, setPostParty] = useState('General');
+  const [postRoleOrConstituency, setPostRoleOrConstituency] = useState('');
+  const [postOccasion, setPostOccasion] = useState('Congratulation');
+  const [postSender, setPostSender] = useState('');
+  const [postExtraInfo, setPostExtraInfo] = useState('');
+  const [postCity, setPostCity] = useState(matchedCity);
+  const [postStatus, setPostStatus] = useState('Published');
+  const [postExpiry, setPostExpiry] = useState('1 Week');
+  const [postDetails, setPostDetails] = useState('');
+  const [isSavingPost, setIsSavingPost] = useState(false);
 
-    if (nextCityId) {
-      url.searchParams.set('city', nextCityId);
+  // Sync URL query parameters
+  const updateUrlParams = useCallback((cityValue, tabValue) => {
+    const params = new URLSearchParams(window.location.search);
+    params.set('city', cityValue.toLowerCase());
+    if (tabValue && tabValue !== 'home') {
+      params.set('tab', tabValue);
     } else {
-      url.searchParams.delete('city');
+      params.delete('tab');
     }
+    const newUrl = `${window.location.pathname}?${params.toString()}`;
+    window.history.replaceState({}, '', newUrl);
+  }, []);
 
-    if (nextTab && nextTab !== 'home') {
-      url.searchParams.set('tab', nextTab);
-    } else {
-      url.searchParams.delete('tab');
-    }
-    url.searchParams.delete('section');
+  // Auto-logout Admin on every page refresh
+  useEffect(() => {
+    localStorage.removeItem('isAdmin');
+    localStorage.removeItem('isSuperAdmin');
+    localStorage.removeItem('manacity_admin');
+    sessionStorage.removeItem('isAdmin');
+    sessionStorage.removeItem('isSuperAdmin');
 
-    if (nextLang && nextLang !== 'en') {
-      url.searchParams.set('lang', nextLang);
-    } else {
-      url.searchParams.delete('lang');
-    }
+    setIsAdmin(false);
+    setIsSuperAdmin(false);
 
-    const nextRelativeUrl = `${url.pathname}${url.search}${url.hash}`;
-    const currentRelativeUrl = `${window.location.pathname}${window.location.search}${window.location.hash}`;
-
-    if (nextRelativeUrl !== currentRelativeUrl) {
-      if (replace) {
-        window.history.replaceState({ city: nextCityId, tab: nextTab, lang: nextLang }, '', nextRelativeUrl);
-      } else {
-        window.history.pushState({ city: nextCityId, tab: nextTab, lang: nextLang }, '', nextRelativeUrl);
-      }
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('tab') === 'admin') {
+      params.set('tab', 'home');
+      window.history.replaceState({}, '', `${window.location.pathname}?${params.toString()}`);
+      setActiveTab('home');
     }
   }, []);
 
-  const handleSelectCity = useCallback(
-    (newCityId) => {
-      setSelectedCityId(newCityId);
-      syncUrlQuery(newCityId, activeTab, lang, false);
-    },
-    [activeTab, lang, syncUrlQuery]
-  );
+  // Fetch approved wishes for public user view
+  const fetchApprovedWishes = useCallback(async (cityName) => {
+    const { data, error } = await supabase
+      .from('wishes')
+      .select('*')
+      .ilike('city', cityName)
+      .in('status', ['Approved', 'Published', 'approved', 'published'])
+      .order('created_at', { ascending: false });
 
-  const handleSelectTab = useCallback(
-    (newTab) => {
-      setActiveTab(newTab);
-      syncUrlQuery(selectedCityId, newTab, lang, false);
-    },
-    [selectedCityId, lang, syncUrlQuery]
-  );
+    if (!error) {
+      setWishes(data || []);
+    }
+  }, []);
 
-  const handleChangeLang = useCallback(
-    (newLang) => {
-      setLang(newLang);
-      syncUrlQuery(selectedCityId, activeTab, newLang, false);
-    },
-    [selectedCityId, activeTab, syncUrlQuery]
-  );
+  // Fetch all wishes for Admin approval queue
+  const fetchAdminWishes = useCallback(async () => {
+    const { data, error } = await supabase
+      .from('wishes')
+      .select('*')
+      .order('created_at', { ascending: false });
 
-  // Ensure initial canonical query params are reflected in URL & handle browser Back/Forward
-  useEffect(() => {
-    syncUrlQuery(selectedCityId, activeTab, lang, true);
+    if (!error) {
+      setAdminWishes(data || []);
+    }
+  }, []);
 
-    const handlePopState = () => {
-      const updated = getInitialUrlParams();
-      setSelectedCityId(updated.city);
-      setActiveTab(updated.tab);
-      setLang(updated.lang);
-    };
+  // Fetch published posts for public sections
+  const fetchPosts = useCallback(async (cityName) => {
+    const { data, error } = await supabase
+      .from('posts')
+      .select('*')
+      .ilike('city', cityName)
+      .in('status', ['Published', 'Approved', 'published', 'approved'])
+      .order('created_at', { ascending: false });
 
-    window.addEventListener('popstate', handlePopState);
-    return () => window.removeEventListener('popstate', handlePopState);
-  }, [selectedCityId, activeTab, lang, syncUrlQuery]);
+    if (!error) {
+      setPosts(data || []);
+    }
+  }, []);
 
   useEffect(() => {
     let active = true;
-    if (!isSupabaseConfigured) return;
-
-    fetchAllSupabaseData({
-      cities: INITIAL_CITIES,
-      posts: INITIAL_POSTS,
-      pendingAdminChanges: INITIAL_PENDING_ADMIN_CHANGES,
-      wishRequests: INITIAL_WISH_REQUESTS,
-      comments: INITIAL_COMMENTS,
-    })
-      .then((remote) => {
-        if (!active || !remote) return;
-        setCities(remote.cities);
-        setPosts(remote.posts || {});
-        setPendingAdminChanges(remote.pendingAdminChanges || []);
-        setWishRequests(remote.wishRequests || []);
-        setComments(remote.comments || []);
-        if (Array.isArray(remote.profiles) && remote.profiles.length > 0) {
-          setAdmins(
-            remote.profiles
-              .map((p) => mapProfileToAdmin(p))
-              .filter((a) => a.role === 'super_admin' || a.role === 'section_admin')
-          );
-        }
-      })
-      .catch((err) => {
-        console.error('Supabase load fallback:', err);
-      });
-
-    if (supabase) {
-      supabase
-        .from('sections')
-        .select('*')
-        .order('sort_order', { ascending: true })
-        .then(({ data, error }) => {
-          if (!active || error || !Array.isArray(data) || data.length === 0) return;
-          const hasLeaders = data.some((s) => s.id === 'leaders');
-          if (!hasLeaders) {
-            const leadersSec = {
-              id: 'leaders',
-              label: 'Political Leaders',
-              label_te: 'రాజకీయ నాయకులు',
-              active: true,
-              sort_order: 2,
-            };
-            const merged = [data[0], leadersSec, ...data.slice(1)].map((item, idx) => ({
-              ...item,
-              sort_order: idx + 1,
-            }));
-            setSections(merged);
-          } else {
-            setSections(data);
-          }
-        })
-        .catch(() => {});
-    }
-
+    const loadAll = async () => {
+      setLoadingData(true);
+      await Promise.all([fetchApprovedWishes(selectedCity), fetchPosts(selectedCity)]);
+      if (isAdmin || isSuperAdmin) {
+        await fetchAdminWishes();
+      }
+      if (active) setLoadingData(false);
+    };
+    loadAll();
     return () => {
       active = false;
     };
-  }, []);
+  }, [selectedCity, isAdmin, isSuperAdmin, fetchApprovedWishes, fetchPosts, fetchAdminWishes]);
 
-  useEffect(() => {
-    if (!isSupabaseConfigured || !supabase) return;
-    let active = true;
-
-    const syncSessionAdmin = async (session) => {
-      if (!active) return;
-      if (!session?.user) {
-        setCurrentAdmin(null);
-        return;
-      }
-
-      const authEmail = (session.user.email || '').trim().toLowerCase();
-      const { data: profile, error } = await supabase
-        .from('profiles')
-        .select('*')
-        .or(`id.eq.${session.user.id},email.ilike.${authEmail}`)
-        .maybeSingle();
-
-      if (!active) return;
-
-      if (error || !profile) {
-        await supabase.auth.signOut().catch(() => {});
-        setCurrentAdmin(null);
-        showToast('No administrator profile found for this account.');
-        return;
-      }
-
-      if (profile.active === false) {
-        await supabase.auth.signOut().catch(() => {});
-        setCurrentAdmin(null);
-        showToast('Administrator account is disabled.');
-        return;
-      }
-
-      if (profile.role !== 'super_admin' && profile.role !== 'section_admin') {
-        await supabase.auth.signOut().catch(() => {});
-        setCurrentAdmin(null);
-        showToast('Account does not have admin role permissions.');
-        return;
-      }
-
-      setCurrentAdmin(mapProfileToAdmin(profile, session.user.email, session.user.id));
-    };
-
-    supabase.auth.getSession().then(({ data }) => syncSessionAdmin(data?.session));
-
-    const { data: authListener } = supabase.auth.onAuthStateChange((_event, session) => {
-      syncSessionAdmin(session);
-    });
-
-    return () => {
-      active = false;
-      authListener?.subscription?.unsubscribe();
-    };
-  }, []);
-
-  useEffect(() => {
-    const checkExpirations = () => {
-      const now = Date.now();
-      setPosts((prev) => {
-        const updated = { ...prev };
-        let changed = false;
-
-        Object.keys(updated).forEach((section) => {
-          updated[section] = (updated[section] || []).map((item) => {
-            if (
-              item.status === 'published' &&
-              item.expires_at &&
-              new Date(item.expires_at).getTime() <= now
-            ) {
-              changed = true;
-              const archivedItem = { ...item, status: 'archived' };
-              upsertSectionPostToDb(section, archivedItem).catch(console.error);
-              return archivedItem;
-            }
-            return item;
-          });
-        });
-
-        return changed ? updated : prev;
-      });
-    };
-
-    checkExpirations();
-    const timer = setInterval(checkExpirations, 30000);
-    return () => clearInterval(timer);
-  }, []);
-
-  const currentCity = useMemo(
-    () =>
-      cities.find((c) => c.id === selectedCityId) ||
-      cities.find((c) => c.id === 'chowdepalle') ||
-      cities[0],
-    [cities, selectedCityId]
-  );
-
-  // Dynamically update document title, meta description, and canonical URL for SEO
-  useEffect(() => {
-    if (typeof document === 'undefined' || !currentCity) return;
-    const cityTitle = getCityDisplayName(currentCity, lang);
-    const stateTitle = getStateDisplayName(currentCity.state, lang);
-    const activeSecObj = sections.find((s) => s.id === activeTab);
-    const secTitle =
-      activeTab === 'admin'
-        ? 'Admin Dashboard'
-        : activeTab !== 'home' && activeSecObj
-        ? getSectionDisplayName(activeSecObj, lang)
-        : '';
-
-    document.title = secTitle
-      ? `${secTitle} — ${cityTitle} | ManaCity`
-      : `ManaCity ${cityTitle}, ${stateTitle} — Local Community Portal`;
-
-    const metaDesc = document.querySelector('meta[name="description"]');
-    if (metaDesc) {
-      metaDesc.setAttribute(
-        'content',
-        `Explore ${cityTitle} (${stateTitle}) political leaders, local news, daily vegetable mandi prices, cinema timings, businesses, and community wishes on ManaCity.`
-      );
-    }
-
-    const canonical = document.querySelector('link[rel="canonical"]');
-    if (canonical) {
-      const canonicalUrl = new URL(window.location.origin + window.location.pathname);
-      canonicalUrl.searchParams.set('city', currentCity.id);
-      if (activeTab && activeTab !== 'home' && activeTab !== 'admin') {
-        canonicalUrl.searchParams.set('tab', activeTab);
-      }
-      canonical.setAttribute('href', canonicalUrl.toString());
-    }
-  }, [currentCity, activeTab, lang, sections]);
-
-  // Strict per-city filtering: only items explicitly matching the selected city
-  const publicCityPosts = useMemo(() => {
-    const now = Date.now();
-    const activeCityId = currentCity?.id || selectedCityId;
-
-    const filterForCity = (arr) =>
-      (arr || []).filter(
-        (item) =>
-          item.city_id === activeCityId &&
-          item.status === 'published' &&
-          (!item.expires_at || new Date(item.expires_at).getTime() > now)
-      );
-
-    const result = {};
-    sections.forEach((sec) => {
-      result[sec.id] = filterForCity(posts[sec.id]);
-    });
-    Object.keys(posts).forEach((key) => {
-      if (!result[key]) {
-        result[key] = filterForCity(posts[key]);
-      }
-    });
-    return result;
-  }, [posts, sections, currentCity, selectedCityId]);
-
-  const handleLogout = async () => {
-    if (isSupabaseConfigured && supabase) {
-      await supabase.auth.signOut().catch(console.error);
-    }
-    setCurrentAdmin(null);
+  const handleSelectCity = (cityName) => {
+    setSelectedCity(cityName);
+    setPostCity(cityName);
+    updateUrlParams(cityName, activeTab === 'admin' ? 'home' : activeTab);
   };
 
-  const applyPostDirectly = async (section, item) => {
-    setPosts((prev) => {
-      const list = prev[section] || [];
-      const exists = list.some((p) => p.id === item.id);
-      return {
-        ...prev,
-        [section]: exists ? list.map((p) => (p.id === item.id ? item : p)) : [item, ...list],
-      };
-    });
+  const handleSelectTab = (tabId) => {
+    if (tabId === 'admin' && !isAdmin && !isSuperAdmin) {
+      setShowAdminLoginModal(true);
+      return;
+    }
+    setActiveTab(tabId);
+    updateUrlParams(selectedCity, tabId);
+  };
+
+  const handleAdminLoginSubmit = (e) => {
+    e.preventDefault();
+    const expectedCode =
+      import.meta.env.VITE_ADMIN_PASSCODE || 'manacity@2026';
+
+    if (!adminPasscode.trim() || adminPasscode !== expectedCode) {
+      alert('Invalid admin passcode.');
+      return;
+    }
+
+    setIsAdmin(true);
+    setIsSuperAdmin(adminRoleChoice === 'superadmin');
+    setAdminPasscode('');
+    setShowAdminLoginModal(false);
+    setActiveTab('admin');
+    updateUrlParams(selectedCity, 'admin');
+    fetchAdminWishes();
+  };
+
+  const handleAdminLogout = async () => {
+    setIsAdmin(false);
+    setIsSuperAdmin(false);
+    setActiveTab('home');
+    updateUrlParams(selectedCity, 'home');
     try {
-      await upsertSectionPostToDb(section, item);
-    } catch (err) {
-      showToast(`DB save error (${section}): ${err.message}`);
-      throw err;
+      await supabase.auth.signOut();
+    } catch {
+      // ignore if not using supabase auth session
     }
   };
 
-  const handleProposeOrSavePost = async (section, item, action = 'update') => {
-    const targetCityId = item?.city_id || currentCity?.id || selectedCityId || 'chowdepalle';
-    const itemWithCity = { ...item, city_id: targetCityId };
-
-    if (currentAdmin?.role === 'super_admin') {
-      await applyPostDirectly(section, itemWithCity);
-      showToast(`Published to ${targetCityId} by Super Admin.`);
-    } else if (currentAdmin?.role === 'section_admin') {
-      const changeObj = {
-        id: `chg-${Date.now()}`,
-        section,
-        action,
-        city_id: targetCityId,
-        submitted_by_name: currentAdmin?.name || 'Section Admin',
-        submitted_by_role: 'section_admin',
-        payload: itemWithCity,
-        created_at: new Date().toISOString(),
-      };
-      setPendingAdminChanges((prev) => [changeObj, ...prev]);
-      try {
-        await insertPendingAdminChangeToDb(changeObj);
-        showToast(`Sent (${targetCityId}) to Super Admin for approval.`);
-      } catch (err) {
-        showToast(`DB sync warning: ${err.message}`);
-        throw err;
-      }
-    }
-  };
-
-  const handleApproveAdminChange = async (chg) => {
-    if (currentAdmin?.role !== 'super_admin' || !chg) return;
-
-    const targetSection = chg.section || 'leaders';
-    const rawPayload = chg.payload || {};
-    const resolvedId = rawPayload.id || `${targetSection}-${Date.now()}`;
-    const resolvedCityId =
-      chg.city_id || rawPayload.city_id || currentCity?.id || selectedCityId || 'chowdepalle';
+  // User Wish Request submission
+  const handleWishRequestSubmit = async (e) => {
+    e.preventDefault();
+    if (isSubmittingWish) return;
+    setIsSubmittingWish(true);
 
     try {
-      if (chg.action === 'delete') {
-        setPosts((prev) => ({
-          ...prev,
-          [targetSection]: (prev[targetSection] || []).filter((p) => p.id !== resolvedId),
-        }));
-        await deleteSectionPostFromDb(targetSection, resolvedId);
-      } else {
-        const normalizedTitle = (
-          rawPayload.title ||
-          rawPayload.name ||
-          rawPayload.vegetable_name ||
-          rawPayload.movie_name ||
-          ''
-        ).trim();
+      let screenshotUrl = '';
 
-        const publishedItem = {
-          ...rawPayload,
-          id: resolvedId,
-          city_id: resolvedCityId,
-          name: normalizedTitle || rawPayload.name || '',
-          title: normalizedTitle || rawPayload.title || '',
-          status: 'published',
-          created_at: rawPayload.created_at || chg.created_at || new Date().toISOString(),
-        };
+      if (wishScreenshot) {
+        const ext = wishScreenshot.name.split('.').pop();
+        const filePath = `wishes/${Date.now()}-${Math.random().toString(36).slice(2)}.${ext}`;
+        const { error: uploadError } = await supabase.storage
+          .from('payment-screenshots')
+          .upload(filePath, wishScreenshot);
 
-        await applyPostDirectly(targetSection, publishedItem);
+        if (uploadError) throw uploadError;
+
+        const { data: urlData } = supabase.storage
+          .from('payment-screenshots')
+          .getPublicUrl(filePath);
+
+        screenshotUrl = urlData?.publicUrl || '';
       }
 
-      setPendingAdminChanges((prev) => prev.filter((c) => c.id !== chg.id));
-      await resolvePendingAdminChangeInDb(chg.id, 'approved');
-      showToast(`Approved and updated ${resolvedCityId}!`);
-    } catch (err) {
-      showToast(`Approval error: ${err.message}`);
-    }
-  };
-
-  const handleRejectAdminChange = async (id) => {
-    if (currentAdmin?.role !== 'super_admin') return;
-    setPendingAdminChanges((prev) => prev.filter((c) => c.id !== id));
-    try {
-      await resolvePendingAdminChangeInDb(id, 'rejected');
-      showToast('Role admin change rejected.');
-    } catch (err) {
-      showToast(`Reject error: ${err.message}`);
-    }
-  };
-
-  const handleDeletePost = async (section, id) => {
-    if (currentAdmin?.role === 'super_admin') {
-      setPosts((prev) => ({
-        ...prev,
-        [section]: (prev[section] || []).filter((p) => p.id !== id),
-      }));
-      try {
-        await deleteSectionPostFromDb(section, id);
-        showToast('Post removed.');
-      } catch (err) {
-        showToast(`DB sync warning: ${err.message}`);
-      }
-    } else if (currentAdmin?.role === 'section_admin') {
-      const targetPost = (posts[section] || []).find((p) => p.id === id);
-      const targetCityId =
-        targetPost?.city_id || currentCity?.id || selectedCityId || 'chowdepalle';
-      const changeObj = {
-        id: `chg-${Date.now()}`,
-        section,
-        action: 'delete',
-        city_id: targetCityId,
-        submitted_by_name: currentAdmin?.name || 'Section Admin',
-        submitted_by_role: 'section_admin',
-        payload: {
-          id,
-          city_id: targetCityId,
-          title: targetPost?.title || targetPost?.name || `Delete item (${id})`,
-        },
-        created_at: new Date().toISOString(),
-      };
-      setPendingAdminChanges((prev) => [changeObj, ...prev]);
-      try {
-        await insertPendingAdminChangeToDb(changeObj);
-        showToast('Delete request sent to Super Admin for approval.');
-      } catch (err) {
-        showToast(`DB sync warning: ${err.message}`);
-      }
-    }
-  };
-
-  const handleToggleArchive = (section, id) => {
-    const target = (posts[section] || []).find((p) => p.id === id);
-    if (!target) return;
-    const nextStatus = target.status === 'archived' ? 'published' : 'archived';
-    const updated = {
-      ...target,
-      status: nextStatus,
-      expires_at: nextStatus === 'published' ? computeExpiryDate('1_week') : target.expires_at,
-    };
-    handleProposeOrSavePost(section, updated, 'update').catch(console.error);
-  };
-
-  const handleAddSection = async (newSec) => {
-    if (currentAdmin?.role !== 'super_admin') {
-      throw new Error('Only Super Admin can add sections.');
-    }
-
-    const cleanId = (newSec.id || newSec.label || '')
-      .trim()
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, '_')
-      .replace(/^_+|_+$/g, '');
-    const cleanLabel = (newSec.label || '').trim();
-
-    if (!cleanId || !cleanLabel) {
-      throw new Error('Section name is required.');
-    }
-
-    const nextOrder =
-      sections.reduce((max, s) => Math.max(max, Number(s.sort_order) || 0), 0) + 1;
-
-    const sectionRecord = {
-      id: cleanId,
-      label: cleanLabel,
-      label_te: (newSec.label_te || '').trim() || cleanLabel,
-      active: newSec.active !== false,
-      sort_order: nextOrder,
-    };
-
-    setSections((prev) => {
-      const exists = prev.some((s) => s.id === cleanId);
-      return exists
-        ? prev.map((s) => (s.id === cleanId ? { ...s, ...sectionRecord } : s))
-        : [...prev, sectionRecord];
-    });
-
-    setPosts((prev) => ({
-      ...prev,
-      [cleanId]: prev[cleanId] || [],
-    }));
-
-    if (isSupabaseConfigured && supabase) {
-      const { error } = await supabase
-        .from('sections')
-        .upsert(sectionRecord, { onConflict: 'id' });
-      if (error) {
-        showToast(`Section DB warning: ${error.message}`);
-      }
-    }
-
-    showToast(`Added section "${cleanLabel}".`);
-  };
-
-  const handleUpdateSection = async (secId, updates) => {
-    if (currentAdmin?.role !== 'super_admin') {
-      throw new Error('Only Super Admin can edit sections.');
-    }
-
-    const target = sections.find((s) => s.id === secId);
-    if (!target) return;
-
-    const cleanLabel = (updates.label ?? target.label).trim();
-    if (!cleanLabel) {
-      throw new Error('Section label cannot be empty.');
-    }
-
-    const updatedRecord = {
-      ...target,
-      label: cleanLabel,
-      label_te: updates.label_te !== undefined ? updates.label_te.trim() : target.label_te,
-      active: updates.active !== undefined ? Boolean(updates.active) : target.active !== false,
-      sort_order:
-        updates.sort_order !== undefined ? Number(updates.sort_order) : target.sort_order || 0,
-    };
-
-    setSections((prev) =>
-      prev
-        .map((s) => (s.id === secId ? updatedRecord : s))
-        .sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0))
-    );
-
-    if (isSupabaseConfigured && supabase) {
-      const { error } = await supabase
-        .from('sections')
-        .upsert(updatedRecord, { onConflict: 'id' });
-      if (error) {
-        showToast(`Section update warning: ${error.message}`);
-      }
-    }
-
-    showToast(`Updated section "${cleanLabel}".`);
-  };
-
-  const handleDeleteSection = async (secId) => {
-    if (currentAdmin?.role !== 'super_admin') {
-      throw new Error('Only Super Admin can delete sections.');
-    }
-    if (secId === 'home') {
-      throw new Error('Home section cannot be deleted.');
-    }
-
-    setSections((prev) => prev.filter((s) => s.id !== secId));
-    setPosts((prev) => {
-      const copy = { ...prev };
-      delete copy[secId];
-      return copy;
-    });
-
-    if (isSupabaseConfigured && supabase) {
-      const { error } = await supabase.from('sections').delete().eq('id', secId);
-      if (error) {
-        showToast(`Section delete warning: ${error.message}`);
-      }
-    }
-
-    showToast(`Deleted section "${secId}".`);
-  };
-
-  const handleSubmitWishRequest = async (req) => {
-    const wishObj = {
-      ...req,
-      city_id: req.city_id || currentCity?.id || selectedCityId || 'chowdepalle',
-      id: `wishreq-${Date.now()}`,
-      created_at: new Date().toISOString(),
-    };
-    setWishRequests((prev) => [wishObj, ...prev]);
-    await insertWishRequestToDb(wishObj);
-  };
-
-  const handleApproveWishRequest = (req) => {
-    if (currentAdmin?.role !== 'super_admin') return;
-    const newWish = {
-      id: `w-${Date.now()}`,
-      city_id: req.city_id || currentCity?.id || 'chowdepalle',
-      category: req.category,
-      title: req.title,
-      description: req.description,
-      sender_name: req.sender_name,
-      contact: req.contact,
-      photos: req.photos || [],
-      status: 'published',
-      expires_at: computeExpiryDate('1_week'),
-      created_at: new Date().toISOString(),
-    };
-    applyPostDirectly('wishes', newWish).catch(console.error);
-    setWishRequests((prev) => prev.filter((r) => r.id !== req.id));
-    resolveWishRequestInDb(req.id, 'approved').catch(console.error);
-    showToast('Payment verified & Wish published!');
-  };
-
-  const handleRejectWishRequest = (id) => {
-    if (currentAdmin?.role !== 'super_admin') return;
-    setWishRequests((prev) => prev.filter((r) => r.id !== id));
-    resolveWishRequestInDb(id, 'rejected').catch(console.error);
-    showToast('Wish request rejected.');
-  };
-
-  const handleAddComment = (newCmt) => {
-    const cmtObj = {
-      ...newCmt,
-      city_id: newCmt.city_id || currentCity?.id || selectedCityId || 'chowdepalle',
-      id: `cmt-${Date.now()}`,
-      status: 'pending',
-      created_at: new Date().toISOString(),
-    };
-    setComments((prev) => [cmtObj, ...prev]);
-    insertCommentToDb(cmtObj).catch(console.error);
-  };
-
-  const handleApproveComment = (id) => {
-    if (currentAdmin?.role !== 'super_admin') return;
-    setComments((prev) =>
-      prev.map((c) => (c.id === id ? { ...c, status: 'approved' } : c))
-    );
-    updateCommentStatusInDb(id, 'approved').catch(console.error);
-    showToast('Comment approved for public view.');
-  };
-
-  const handleRejectComment = (id) => {
-    if (currentAdmin?.role !== 'super_admin') return;
-    setComments((prev) => prev.filter((c) => c.id !== id));
-    updateCommentStatusInDb(id, 'rejected').catch(console.error);
-    showToast('Comment rejected.');
-  };
-
-  const handleAddCity = (city) => {
-    if (currentAdmin?.role !== 'super_admin') return;
-    setCities((prev) => [...prev, city]);
-    insertCityToDb(city).catch((err) => showToast(`DB sync warning: ${err.message}`));
-    showToast(`Added ${city.name}`);
-  };
-
-  const handleUpdateCity = async (cityId, updates) => {
-    if (currentAdmin?.role !== 'super_admin') {
-      throw new Error('Only Super Admin can update city photo and about details.');
-    }
-    setCities((prev) =>
-      prev.map((c) => (c.id === cityId ? { ...c, ...updates } : c))
-    );
-    try {
-      await updateCityInDb(cityId, updates);
-      showToast('Updated city photo & about details in database.');
-    } catch (err) {
-      showToast(`City DB error: ${err.message}`);
-      throw err;
-    }
-  };
-
-  const handleSaveAdmin = async (adm) => {
-    if (currentAdmin?.role !== 'super_admin') {
-      throw new Error('Only Super Admin can create or manage Section Admins.');
-    }
-
-    const cleanEmail = (adm.email || '').trim().toLowerCase();
-    const cleanName = (adm.name || '').trim();
-    const assignedSection = adm.assigned_sections?.[0] || adm.assigned_section || 'wishes';
-    const rawPassword = adm.password || '';
-
-    if (!cleanEmail || !cleanName) {
-      throw new Error('Please enter both name and email.');
-    }
-
-    const existingSuperAdmin = admins.find((a) => a.role === 'super_admin');
-    if (existingSuperAdmin && existingSuperAdmin.email.toLowerCase() === cleanEmail) {
-      throw new Error('The Super Admin account cannot be modified here.');
-    }
-
-    if (isSupabaseConfigured && supabase && rawPassword) {
-      if (rawPassword.length < 6) {
-        throw new Error('Password must be at least 6 characters.');
-      }
-
-      const { data: fnData, error: fnError } = await supabase.functions.invoke(
-        'create-section-admin',
+      const { error: insertError } = await supabase.from('wishes').insert([
         {
-          body: {
-            name: cleanName,
-            email: cleanEmail,
-            password: rawPassword,
-            assigned_section: assignedSection,
+          city: selectedCity,
+          category: wishCategory,
+          headline: wishHeadline.trim(),
+          message: wishMessage.trim(),
+          sender_name: wishSenderName.trim(),
+          phone: wishPhone.trim(),
+          payment_screenshot_url: screenshotUrl,
+          status: 'Pending',
+        },
+      ]);
+
+      if (insertError) throw insertError;
+
+      setWishHeadline('');
+      setWishMessage('');
+      setWishSenderName('');
+      setWishPhone('');
+      setWishScreenshot(null);
+      setWishSubmittedSuccess(true);
+      await fetchAdminWishes();
+    } catch (err) {
+      alert('Could not submit wish request: ' + err.message);
+    } finally {
+      setIsSubmittingWish(false);
+    }
+  };
+
+  const resetWishModal = () => {
+    setWishSubmittedSuccess(false);
+    setIsSubmittingWish(false);
+    setShowWishModal(false);
+  };
+
+  // Admin approve wish handler
+  const handleApproveWish = async (wishId) => {
+    const { error } = await supabase
+      .from('wishes')
+      .update({ status: 'Approved' })
+      .eq('id', wishId);
+
+    if (error) {
+      alert('Failed to approve wish: ' + error.message);
+      return;
+    }
+
+    await Promise.all([fetchAdminWishes(), fetchApprovedWishes(selectedCity)]);
+  };
+
+  // Open Super Admin "Add New Post" modal synced with active section
+  const openAddPostForSection = (sectionKey) => {
+    const validSection =
+      sectionKey && sectionKey !== 'home' ? sectionKey : 'leaders';
+    setPostSection(validSection);
+    setPostCity(selectedCity);
+    setPostStatus('Published');
+    setPostExpiry('1 Week');
+    setPostTitle('');
+    setPostParty('General');
+    setPostRoleOrConstituency('');
+    setPostOccasion('Congratulation');
+    setPostSender('');
+    setPostExtraInfo('');
+    setPostDetails('');
+    setShowAddPostModal(true);
+  };
+
+  // Save new post from Super Admin modal
+  const handleSaveNewPost = async (e) => {
+    e.preventDefault();
+    if (isSavingPost) return;
+    setIsSavingPost(true);
+
+    try {
+      if (postSection === 'wishes') {
+        const { error } = await supabase.from('wishes').insert([
+          {
+            city: postCity,
+            category: postOccasion,
+            headline: postTitle.trim(),
+            message: postDetails.trim(),
+            sender_name: postSender.trim() || 'Super Admin',
+            status: postStatus === 'Published' ? 'Approved' : postStatus,
           },
-        }
-      );
-
-      if (fnError || fnData?.error) {
-        const detailedMsg = await extractFunctionError(fnError, fnData);
-        showToast(`Create login error: ${detailedMsg}`);
-        throw new Error(detailedMsg);
-      }
-
-      const createdRecord = {
-        id: fnData?.id || adm.id || `sec-adm-${Date.now()}`,
-        name: cleanName,
-        email: cleanEmail,
-        role: 'section_admin',
-        assigned_cities: ['all'],
-        assigned_sections: [assignedSection],
-        assigned_section: assignedSection,
-        active: true,
-      };
-
-      setAdmins((prev) => {
-        const idx = prev.findIndex(
-          (item) => (item.email || '').toLowerCase() === cleanEmail
-        );
-        if (idx >= 0) {
-          const copy = [...prev];
-          copy[idx] = { ...copy[idx], ...createdRecord };
-          return copy;
-        }
-        return [...prev, createdRecord];
-      });
-
-      showToast(`Created Section Admin ${cleanName} with login for ${assignedSection}.`);
-      return;
-    }
-
-    const record = {
-      id: adm.id || `sec-adm-${Date.now()}`,
-      name: cleanName,
-      email: cleanEmail,
-      role: 'section_admin',
-      assigned_cities: ['all'],
-      assigned_sections: [assignedSection],
-      assigned_section: assignedSection,
-      active: true,
-    };
-
-    setAdmins((prev) => {
-      const idx = prev.findIndex(
-        (item) => (item.email || '').toLowerCase() === cleanEmail
-      );
-      if (idx >= 0) {
-        const copy = [...prev];
-        copy[idx] = { ...copy[idx], ...record };
-        return copy;
-      }
-      return [...prev, record];
-    });
-
-    if (isSupabaseConfigured && supabase) {
-      const { data: existingRow } = await supabase
-        .from('profiles')
-        .select('id')
-        .ilike('email', cleanEmail)
-        .maybeSingle();
-
-      const profileId = existingRow?.id || record.id;
-
-      const { error } = await supabase.from('profiles').upsert(
-        {
-          id: profileId,
-          email: cleanEmail,
-          full_name: cleanName,
-          role: 'section_admin',
-          assigned_section: assignedSection,
-          active: true,
-        },
-        { onConflict: 'id' }
-      );
-
-      if (error) {
-        showToast(`Profile save warning: ${error.message}`);
-        throw new Error(error.message);
-      }
-    }
-
-    showToast(`Saved Section Admin ${cleanName} (${assignedSection}).`);
-  };
-
-  const handleRemoveSectionAdmin = async (adminToRemove) => {
-    if (currentAdmin?.role !== 'super_admin') return;
-    if (!adminToRemove || adminToRemove.role === 'super_admin') {
-      showToast('Super Admin cannot be removed.');
-      return;
-    }
-
-    const targetEmail = (adminToRemove.email || '').trim().toLowerCase();
-
-    setAdmins((prev) =>
-      prev.filter(
-        (a) =>
-          a.role === 'super_admin' ||
-          (a.id !== adminToRemove.id && (a.email || '').toLowerCase() !== targetEmail)
-      )
-    );
-
-    if (isSupabaseConfigured && supabase) {
-      let query = supabase.from('profiles').delete().eq('role', 'section_admin');
-
-      if (targetEmail) {
-        query = query.ilike('email', targetEmail);
+        ]);
+        if (error) throw error;
       } else {
-        query = query.eq('id', adminToRemove.id);
+        const { error } = await supabase.from('posts').insert([
+          {
+            section: postSection,
+            title: postTitle.trim(),
+            party: postSection === 'leaders' ? postParty : null,
+            role: postSection === 'leaders' ? postRoleOrConstituency : postExtraInfo,
+            city: postCity,
+            status: postStatus,
+            expiry: postExpiry,
+            description: postDetails.trim(),
+          },
+        ]);
+        if (error) throw error;
       }
 
-      const { error } = await query;
-      if (error) {
-        showToast(`Remove warning: ${error.message}`);
-        return;
-      }
+      setShowAddPostModal(false);
+      await Promise.all([fetchPosts(selectedCity), fetchApprovedWishes(selectedCity), fetchAdminWishes()]);
+    } catch (err) {
+      alert('Failed to add post: ' + err.message);
+    } finally {
+      setIsSavingPost(false);
     }
-
-    showToast(`Removed Section Admin ${adminToRemove.name || targetEmail}.`);
   };
 
-  const isChowdepalle = (currentCity?.id || selectedCityId) === 'chowdepalle';
-  const activeHeroPhoto =
-    currentCity?.hero_photo || (isChowdepalle ? CHOWDEPALLE_HERO_PHOTO : '');
-  const activeAbout = {
-    heading:
-      lang === 'te'
-        ? currentCity?.about_heading_te ||
-          (isChowdepalle
-            ? CHOWDEPALLE_ABOUT.te.heading
-            : `${getCityDisplayName(currentCity, 'te')} గురించి`)
-        : currentCity?.about_heading_en ||
-          (isChowdepalle
-            ? CHOWDEPALLE_ABOUT.en.heading
-            : `About ${getCityDisplayName(currentCity, 'en')}`),
-    summary:
-      lang === 'te'
-        ? currentCity?.about_te ||
-          (isChowdepalle
-            ? CHOWDEPALLE_ABOUT.te.summary
-            : `${getCityDisplayName(currentCity, 'te')} స్థానిక సమాచారం మరియు అప్‌డేట్స్.`)
-        : currentCity?.about_en ||
-          (isChowdepalle
-            ? CHOWDEPALLE_ABOUT.en.summary
-            : `Local updates, leaders, news, and community info for ${getCityDisplayName(currentCity, 'en')}.`),
-  };
+  const filteredPosts = posts.filter((item) => item.section === activeTab);
 
   return (
-    <div
-      style={{
-        minHeight: '100vh',
-        backgroundColor: '#ffffff',
-        color: '#0f172a',
-      }}
-    >
-      <Navbar
-        cities={cities}
-        selectedCityId={currentCity?.id || 'chowdepalle'}
-        onSelectCity={handleSelectCity}
-        activeTab={activeTab}
-        onSelectTab={handleSelectTab}
-        currentAdmin={currentAdmin}
-        sections={sections}
-        lang={lang}
-        onChangeLang={handleChangeLang}
-        getCityDisplayName={(city) => getCityDisplayName(city, lang)}
-        getSectionDisplayName={(sec) => getSectionDisplayName(sec, lang)}
-      />
+    <div className="min-h-screen bg-slate-50 text-slate-900">
+      {/* Top Header */}
+      <header className="sticky top-0 z-30 border-b border-slate-200 bg-white">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-3">
+          <div>
+            <h1 className="text-xl font-bold text-purple-700">
+              ManaCity — {selectedCity}
+            </h1>
+            <p className="text-xs text-slate-500">
+              Local Community Portal • {selectedCity} Updates &amp; Wishes
+            </p>
+          </div>
 
-      {toast && (
-        <div
-          style={{
-            position: 'fixed',
-            bottom: '1.25rem',
-            right: '1.25rem',
-            zIndex: 80,
-            background: '#ffffff',
-            border: '1px solid #ea580c',
-            color: '#0f172a',
-            padding: '0.75rem 1.1rem',
-            borderRadius: '12px',
-            fontWeight: 700,
-            fontSize: '0.88rem',
-            boxShadow: '0 8px 24px rgba(15, 23, 42, 0.12)',
-          }}
-        >
-          {toast}
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              value={selectedCity}
+              onChange={(e) => handleSelectCity(e.target.value)}
+              className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium"
+            >
+              {CITIES.map((city) => (
+                <option key={city} value={city}>
+                  {city}
+                </option>
+              ))}
+            </select>
+
+            <button
+              type="button"
+              onClick={() => {
+                setWishSubmittedSuccess(false);
+                setShowWishModal(true);
+              }}
+              className="rounded-lg bg-gradient-to-r from-orange-500 to-purple-600 px-3.5 py-1.5 text-sm font-semibold text-white"
+            >
+              + Submit Wish
+            </button>
+
+            {isAdmin || isSuperAdmin ? (
+              <button
+                type="button"
+                onClick={handleAdminLogout}
+                className="rounded-lg border border-red-300 bg-red-50 px-3 py-1.5 text-sm font-semibold text-red-700"
+              >
+                Logout ({isSuperAdmin ? 'Super Admin' : 'Admin'})
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setShowAdminLoginModal(true)}
+                className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-semibold text-slate-700 hover:bg-slate-100"
+              >
+                Admin
+              </button>
+            )}
+          </div>
         </div>
-      )}
 
-      <main className="container">
-        {activeTab === 'admin' ? (
-          <AdminDashboard
-            currentAdmin={currentAdmin}
-            admins={admins}
-            cities={cities}
-            selectedCityId={currentCity?.id || selectedCityId}
-            sections={sections}
-            posts={posts}
-            pendingAdminChanges={pendingAdminChanges}
-            wishRequests={wishRequests}
-            comments={comments}
-            lang={lang}
-            defaultHeroPhoto={CHOWDEPALLE_HERO_PHOTO}
-            defaultAboutEn={CHOWDEPALLE_ABOUT.en.summary}
-            defaultAboutTe={CHOWDEPALLE_ABOUT.te.summary}
-            getCityDisplayName={(city) => getCityDisplayName(city, lang)}
-            getSectionDisplayName={(sec) => getSectionDisplayName(sec, lang)}
-            onLogin={setCurrentAdmin}
-            onLogout={handleLogout}
-            onProposeOrSavePost={handleProposeOrSavePost}
-            onDeletePost={handleDeletePost}
-            onToggleArchive={handleToggleArchive}
-            onAddSection={handleAddSection}
-            onUpdateSection={handleUpdateSection}
-            onDeleteSection={handleDeleteSection}
-            onApproveAdminChange={handleApproveAdminChange}
-            onRejectAdminChange={handleRejectAdminChange}
-            onApproveWishRequest={handleApproveWishRequest}
-            onRejectWishRequest={handleRejectWishRequest}
-            onApproveComment={handleApproveComment}
-            onRejectComment={handleRejectComment}
-            onAddCity={handleAddCity}
-            onUpdateCity={handleUpdateCity}
-            onSaveAdmin={handleSaveAdmin}
-            onRemoveSectionAdmin={handleRemoveSectionAdmin}
-            onOpenLightbox={(photos, index) => {
-              setLightboxPhotos(photos);
-              setLightboxIndex(index);
-            }}
-          />
-        ) : (
-          <PublicSections
-            activeTab={activeTab}
-            onNavigate={handleSelectTab}
-            city={currentCity}
-            sections={sections}
-            posts={publicCityPosts}
-            comments={comments}
-            lang={lang}
-            heroPhoto={activeHeroPhoto}
-            aboutChowdepalle={activeAbout}
-            getCityDisplayName={(c) => getCityDisplayName(c, lang)}
-            getStateDisplayName={(st) => getStateDisplayName(st, lang)}
-            getSectionDisplayName={(sec) => getSectionDisplayName(sec, lang)}
-            onAddComment={handleAddComment}
-            onSubmitWishRequest={handleSubmitWishRequest}
-            onOpenLightbox={(photos, index) => {
-              setLightboxPhotos(photos);
-              setLightboxIndex(index);
-            }}
-          />
+        {/* Navigation Tabs */}
+        <nav className="mx-auto flex max-w-6xl gap-1 overflow-x-auto px-4 pb-2">
+          {SECTIONS.map((sec) => (
+            <button
+              key={sec.id}
+              type="button"
+              onClick={() => handleSelectTab(sec.id)}
+              className={`whitespace-nowrap rounded-lg px-3 py-1.5 text-sm font-medium ${
+                activeTab === sec.id
+                  ? 'bg-purple-600 text-white'
+                  : 'text-slate-600 hover:bg-slate-100'
+              }`}
+            >
+              {sec.label}
+            </button>
+          ))}
+          {(isAdmin || isSuperAdmin) && (
+            <button
+              type="button"
+              onClick={() => handleSelectTab('admin')}
+              className={`whitespace-nowrap rounded-lg px-3 py-1.5 text-sm font-medium ${
+                activeTab === 'admin'
+                  ? 'bg-slate-900 text-white'
+                  : 'text-slate-700 hover:bg-slate-100'
+              }`}
+            >
+              Admin Dashboard
+            </button>
+          )}
+        </nav>
+      </header>
+
+      {/* Main Content */}
+      <main className="mx-auto max-w-6xl px-4 py-6">
+        {loadingData && (
+          <p className="mb-4 text-sm text-slate-500">Loading {selectedCity} updates...</p>
+        )}
+
+        {/* Home View */}
+        {activeTab === 'home' && (
+          <div className="space-y-6">
+            <section className="rounded-2xl bg-white p-6 shadow-sm border border-slate-200">
+              <h2 className="text-2xl font-bold text-slate-900">
+                Welcome to {selectedCity} Community Hub
+              </h2>
+              <p className="mt-2 text-sm text-slate-600">
+                Explore local updates, political leaders, vegetable market rates, cinema schedules, businesses, and approved community wishes for {selectedCity}.
+              </p>
+            </section>
+
+            <section className="space-y-3">
+              <div className="flex items-center justify-between">
+                <h3 className="text-lg font-bold text-slate-900">
+                  Approved Wishes &amp; Greetings ({selectedCity})
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => handleSelectTab('wishes')}
+                  className="text-sm font-semibold text-purple-600 hover:underline"
+                >
+                  View All Wishes →
+                </button>
+              </div>
+              {wishes.length === 0 ? (
+                <div className="rounded-xl border border-slate-200 bg-white p-6 text-sm text-slate-500">
+                  No approved wishes for {selectedCity} yet.
+                </div>
+              ) : (
+                <div className="grid gap-4 md:grid-cols-2">
+                  {wishes.map((w) => (
+                    <div
+                      key={w.id}
+                      className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm"
+                    >
+                      <span className="inline-block rounded-full bg-purple-100 px-2.5 py-0.5 text-xs font-semibold text-purple-700">
+                        {w.category || 'Wish'}
+                      </span>
+                      <h4 className="mt-2 text-base font-bold text-slate-900">{w.headline}</h4>
+                      <p className="mt-1 text-sm text-slate-600">{w.message}</p>
+                      <p className="mt-2 text-xs text-slate-500">
+                        From: <span className="font-medium">{w.sender_name}</span> • {w.city}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+          </div>
+        )}
+
+        {/* Dedicated Wishes Tab */}
+        {activeTab === 'wishes' && (
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-xl font-bold text-slate-900">
+                Wishes &amp; Greetings — {selectedCity}
+              </h2>
+              <button
+                type="button"
+                onClick={() => {
+                  setWishSubmittedSuccess(false);
+                  setShowWishModal(true);
+                }}
+                className="rounded-lg bg-purple-600 px-4 py-2 text-sm font-semibold text-white"
+              >
+                + Post a Wish Request
+              </button>
+            </div>
+
+            {wishes.length === 0 ? (
+              <div className="rounded-xl border border-slate-200 bg-white p-6 text-sm text-slate-500">
+                No approved wishes found for {selectedCity}.
+              </div>
+            ) : (
+              <div className="grid gap-4 md:grid-cols-2">
+                {wishes.map((w) => (
+                  <div
+                    key={w.id}
+                    className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm"
+                  >
+                    <span className="rounded-full bg-orange-100 px-2.5 py-0.5 text-xs font-semibold text-orange-700">
+                      {w.category}
+                    </span>
+                    <h3 className="mt-2 text-lg font-bold text-slate-900">{w.headline}</h3>
+                    <p className="mt-1 text-sm text-slate-700">{w.message}</p>
+                    <p className="mt-3 text-xs text-slate-500">
+                      By {w.sender_name} • {w.city}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Other Content Sections */}
+        {activeTab !== 'home' && activeTab !== 'wishes' && activeTab !== 'admin' && (
+          <div className="space-y-4">
+            <h2 className="text-xl font-bold capitalize text-slate-900">
+              {activeTab} — {selectedCity}
+            </h2>
+            {filteredPosts.length === 0 ? (
+              <div className="rounded-xl border border-slate-200 bg-white p-6 text-sm text-slate-500">
+                No published items in {activeTab} for {selectedCity} yet.
+              </div>
+            ) : (
+              <div className="grid gap-4 md:grid-cols-2">
+                {filteredPosts.map((post) => (
+                  <div
+                    key={post.id}
+                    className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm"
+                  >
+                    <h3 className="text-base font-bold text-slate-900">{post.title}</h3>
+                    {post.party && (
+                      <p className="mt-1 text-xs font-semibold text-purple-700">
+                        Party: {post.party} {post.role ? `• ${post.role}` : ''}
+                      </p>
+                    )}
+                    {!post.party && post.role && (
+                      <p className="mt-1 text-xs font-semibold text-slate-600">{post.role}</p>
+                    )}
+                    {post.description && (
+                      <p className="mt-2 text-sm text-slate-700">{post.description}</p>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Admin & Super Admin Dashboard */}
+        {activeTab === 'admin' && (isAdmin || isSuperAdmin) && (
+          <div className="space-y-6">
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4">
+              <div>
+                <h2 className="text-lg font-bold text-slate-900">
+                  {isSuperAdmin ? 'Super Admin Dashboard' : 'Admin Dashboard'}
+                </h2>
+                <p className="text-xs text-slate-500">
+                  Session is active only until page refresh.
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <select
+                  value={adminSectionFilter}
+                  onChange={(e) => setAdminSectionFilter(e.target.value)}
+                  className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
+                >
+                  <option value="wishes">Wishes &amp; Greetings</option>
+                  <option value="leaders">Political Leaders</option>
+                  <option value="news">Local News</option>
+                  <option value="vegetables">Vegetable Rates</option>
+                  <option value="cinema">Cinema &amp; Theatres</option>
+                  <option value="businesses">Local Businesses</option>
+                </select>
+
+                {isSuperAdmin && (
+                  <button
+                    type="button"
+                    onClick={() => openAddPostForSection(adminSectionFilter)}
+                    className="rounded-lg bg-purple-600 px-4 py-1.5 text-sm font-semibold text-white"
+                  >
+                    + Add New Post
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* Wish Requests Approval Queue */}
+            <div className="rounded-xl border border-slate-200 bg-white p-4">
+              <h3 className="mb-3 text-base font-bold text-slate-900">
+                Wish Requests ({adminWishes.length})
+              </h3>
+              {adminWishes.length === 0 ? (
+                <p className="text-sm text-slate-500">No wish requests found.</p>
+              ) : (
+                <div className="space-y-3">
+                  {adminWishes.map((w) => (
+                    <div
+                      key={w.id}
+                      className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-100 bg-slate-50 p-3"
+                    >
+                      <div>
+                        <p className="text-sm font-bold text-slate-900">
+                          {w.headline}{' '}
+                          <span className="ml-2 rounded bg-slate-200 px-2 py-0.5 text-xs font-medium">
+                            {w.status}
+                          </span>
+                        </p>
+                        <p className="text-xs text-slate-600">
+                          {w.city} • {w.category} • From: {w.sender_name} ({w.phone || 'No phone'})
+                        </p>
+                        <p className="mt-1 text-sm text-slate-700">{w.message}</p>
+                        {w.payment_screenshot_url && (
+                          <a
+                            href={w.payment_screenshot_url}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="mt-1 inline-block text-xs font-semibold text-blue-600 underline"
+                          >
+                            View Payment Screenshot
+                          </a>
+                        )}
+                      </div>
+
+                      {String(w.status).toLowerCase() !== 'approved' && (
+                        <button
+                          type="button"
+                          onClick={() => handleApproveWish(w.id)}
+                          className="rounded-lg bg-green-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-green-700"
+                        >
+                          Approve
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
         )}
       </main>
 
-      <footer
-        style={{
-          borderTop: '1px solid var(--border-color)',
-          padding: '1.75rem 1.25rem',
-          textAlign: 'center',
-          color: 'var(--text-secondary)',
-          fontSize: '0.85rem',
-          backgroundColor: '#ffffff',
-        }}
-      >
-        <strong>ManaCity</strong> • {getCityDisplayName(currentCity, lang)},{' '}
-        {getStateDisplayName(currentCity?.state, lang)} •{' '}
-        <em>"{currentCity?.tagline}"</em>
-      </footer>
+      {/* Admin Login Modal */}
+      {showAdminLoginModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <form
+            onSubmit={handleAdminLoginSubmit}
+            className="w-full max-w-sm space-y-4 rounded-2xl bg-white p-6 shadow-xl"
+          >
+            <h2 className="text-lg font-bold text-slate-900">Admin Sign In</h2>
+            <div>
+              <label className="block text-xs font-semibold text-slate-600">Role</label>
+              <select
+                value={adminRoleChoice}
+                onChange={(e) => setAdminRoleChoice(e.target.value)}
+                className="mt-1 w-full rounded-lg border border-slate-300 p-2 text-sm"
+              >
+                <option value="admin">Admin</option>
+                <option value="superadmin">Super Admin</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-600">Passcode</label>
+              <input
+                type="password"
+                required
+                value={adminPasscode}
+                onChange={(e) => setAdminPasscode(e.target.value)}
+                placeholder="Enter admin passcode"
+                className="mt-1 w-full rounded-lg border border-slate-300 p-2 text-sm"
+              />
+            </div>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setShowAdminLoginModal(false)}
+                className="rounded-lg border border-slate-300 px-4 py-1.5 text-sm"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="rounded-lg bg-purple-600 px-4 py-1.5 text-sm font-semibold text-white"
+              >
+                Login
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
 
-      <LightboxModal
-        photos={lightboxPhotos}
-        currentIndex={lightboxIndex}
-        onClose={() => setLightboxPhotos([])}
-        onNavigate={setLightboxIndex}
-      />
+      {/* User Wish Request Modal */}
+      {showWishModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-xl">
+            {wishSubmittedSuccess ? (
+              <div className="space-y-4 py-6 text-center">
+                <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-green-100 text-2xl font-bold text-green-600">
+                  ✓
+                </div>
+                <h3 className="text-xl font-bold text-slate-900">
+                  Successfully Submitted!
+                </h3>
+                <p className="text-sm text-slate-600">
+                  Your wish request has been submitted. You will get a response in a few minutes and your wish will appear once approved.
+                </p>
+                <button
+                  type="button"
+                  onClick={resetWishModal}
+                  className="rounded-lg bg-purple-600 px-6 py-2 text-sm font-semibold text-white"
+                >
+                  Done
+                </button>
+              </div>
+            ) : (
+              <form onSubmit={handleWishRequestSubmit} className="space-y-4">
+                <h2 className="text-lg font-bold text-slate-900">
+                  Submit Wish Request — {selectedCity}
+                </h2>
+
+                <div>
+                  <label className="block text-sm font-semibold text-slate-700">
+                    Occasion / Category
+                  </label>
+                  <select
+                    value={wishCategory}
+                    onChange={(e) => setWishCategory(e.target.value)}
+                    className="mt-1 w-full rounded-lg border border-slate-300 p-2 text-sm"
+                  >
+                    <option value="Congratulation">Congratulation</option>
+                    <option value="Birthday">Birthday</option>
+                    <option value="Wedding">Wedding / Anniversary</option>
+                    <option value="Festival">Festival Greetings</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-sm font-semibold text-slate-700">
+                    Wish Headline / Name
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={wishHeadline}
+                    onChange={(e) => setWishHeadline(e.target.value)}
+                    className="mt-1 w-full rounded-lg border border-slate-300 p-2 text-sm"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-sm font-semibold text-slate-700">
+                    Wish Message
+                  </label>
+                  <textarea
+                    rows={3}
+                    required
+                    value={wishMessage}
+                    onChange={(e) => setWishMessage(e.target.value)}
+                    className="mt-1 w-full rounded-lg border border-slate-300 p-2 text-sm"
+                  />
+                </div>
+
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div>
+                    <label className="block text-sm font-semibold text-slate-700">
+                      Your Name
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={wishSenderName}
+                      onChange={(e) => setWishSenderName(e.target.value)}
+                      className="mt-1 w-full rounded-lg border border-slate-300 p-2 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-sm font-semibold text-slate-700">
+                      Phone / WhatsApp
+                    </label>
+                    <input
+                      type="tel"
+                      required
+                      value={wishPhone}
+                      onChange={(e) => setWishPhone(e.target.value)}
+                      className="mt-1 w-full rounded-lg border border-slate-300 p-2 text-sm"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-sm font-semibold text-slate-700">
+                    Upload Payment Scanner Screenshot
+                  </label>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={(e) => setWishScreenshot(e.target.files?.[0] || null)}
+                    className="mt-1 block w-full text-sm text-slate-600"
+                  />
+                </div>
+
+                <div className="flex justify-end gap-2 pt-2">
+                  <button
+                    type="button"
+                    onClick={resetWishModal}
+                    disabled={isSubmittingWish}
+                    className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700"
+                  >
+                    Close
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={isSubmittingWish}
+                    className="rounded-lg bg-gradient-to-r from-orange-500 to-purple-600 px-5 py-2 text-sm font-semibold text-white disabled:opacity-50"
+                  >
+                    {isSubmittingWish ? 'Submitting...' : 'Submit Wish Request'}
+                  </button>
+                </div>
+              </form>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Super Admin Add New Post Modal */}
+      {showAddPostModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <form
+            onSubmit={handleSaveNewPost}
+            className="w-full max-w-lg space-y-4 rounded-2xl bg-white p-6 shadow-xl"
+          >
+            <h2 className="text-lg font-bold text-slate-900">Add New Post</h2>
+
+            <div>
+              <label className="block text-sm font-semibold text-slate-700">Section</label>
+              <select
+                value={postSection}
+                onChange={(e) => setPostSection(e.target.value)}
+                className="mt-1 w-full rounded-lg border border-slate-300 p-2 text-sm"
+              >
+                <option value="leaders">Political Leaders</option>
+                <option value="wishes">Wishes &amp; Greetings</option>
+                <option value="news">Local News</option>
+                <option value="vegetables">Vegetable Rates</option>
+                <option value="cinema">Cinema &amp; Theatres</option>
+                <option value="businesses">Local Businesses</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-sm font-semibold text-slate-700">
+                {postSection === 'leaders'
+                  ? 'Leader Name'
+                  : postSection === 'wishes'
+                  ? 'Wish Headline / Name'
+                  : 'Title / Name'}
+              </label>
+              <input
+                type="text"
+                required
+                value={postTitle}
+                onChange={(e) => setPostTitle(e.target.value)}
+                className="mt-1 w-full rounded-lg border border-slate-300 p-2 text-sm"
+              />
+            </div>
+
+            {postSection === 'leaders' && (
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="block text-sm font-semibold text-slate-700">
+                    Party (e.g., YSRCP, TDP)
+                  </label>
+                  <input
+                    type="text"
+                    value={postParty}
+                    onChange={(e) => setPostParty(e.target.value)}
+                    className="mt-1 w-full rounded-lg border border-slate-300 p-2 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-sm font-semibold text-slate-700">
+                    Role / Constituency
+                  </label>
+                  <input
+                    type="text"
+                    value={postRoleOrConstituency}
+                    onChange={(e) => setPostRoleOrConstituency(e.target.value)}
+                    className="mt-1 w-full rounded-lg border border-slate-300 p-2 text-sm"
+                  />
+                </div>
+              </div>
+            )}
+
+            {postSection === 'wishes' && (
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="block text-sm font-semibold text-slate-700">Occasion</label>
+                  <select
+                    value={postOccasion}
+                    onChange={(e) => setPostOccasion(e.target.value)}
+                    className="mt-1 w-full rounded-lg border border-slate-300 p-2 text-sm"
+                  >
+                    <option value="Congratulation">Congratulation</option>
+                    <option value="Birthday">Birthday</option>
+                    <option value="Wedding">Wedding / Anniversary</option>
+                    <option value="Festival">Festival</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-sm font-semibold text-slate-700">Sender Name</label>
+                  <input
+                    type="text"
+                    value={postSender}
+                    onChange={(e) => setPostSender(e.target.value)}
+                    className="mt-1 w-full rounded-lg border border-slate-300 p-2 text-sm"
+                  />
+                </div>
+              </div>
+            )}
+
+            {(postSection === 'vegetables' ||
+              postSection === 'cinema' ||
+              postSection === 'businesses') && (
+              <div>
+                <label className="block text-sm font-semibold text-slate-700">
+                  {postSection === 'vegetables'
+                    ? 'Price / Rate'
+                    : postSection === 'cinema'
+                    ? 'Show Timings / Theatre'
+                    : 'Contact / Address'}
+                </label>
+                <input
+                  type="text"
+                  value={postExtraInfo}
+                  onChange={(e) => setPostExtraInfo(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-slate-300 p-2 text-sm"
+                />
+              </div>
+            )}
+
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div>
+                <label className="block text-sm font-semibold text-slate-700">City</label>
+                <select
+                  value={postCity}
+                  onChange={(e) => setPostCity(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-slate-300 p-2 text-sm"
+                >
+                  {CITIES.map((c) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-sm font-semibold text-slate-700">Status</label>
+                <select
+                  value={postStatus}
+                  onChange={(e) => setPostStatus(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-slate-300 p-2 text-sm"
+                >
+                  <option value="Published">Published</option>
+                  <option value="Approved">Approved</option>
+                  <option value="Pending">Pending</option>
+                </select>
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-sm font-semibold text-slate-700">Expiry</label>
+              <select
+                value={postExpiry}
+                onChange={(e) => setPostExpiry(e.target.value)}
+                className="mt-1 w-full rounded-lg border border-slate-300 p-2 text-sm"
+              >
+                <option value="1 Day">1 Day</option>
+                <option value="1 Week">1 Week</option>
+                <option value="1 Month">1 Month</option>
+                <option value="Permanent">Permanent</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-sm font-semibold text-slate-700">
+                Description / Details
+              </label>
+              <textarea
+                rows={3}
+                value={postDetails}
+                onChange={(e) => setPostDetails(e.target.value)}
+                className="mt-1 w-full rounded-lg border border-slate-300 p-2 text-sm"
+              />
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setShowAddPostModal(false)}
+                className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={isSavingPost}
+                className="rounded-lg bg-purple-600 px-5 py-2 text-sm font-semibold text-white disabled:opacity-50"
+              >
+                {isSavingPost ? 'Saving...' : 'Save Post'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 }
