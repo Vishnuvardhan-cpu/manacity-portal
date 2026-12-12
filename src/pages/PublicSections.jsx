@@ -1415,6 +1415,3 @@ export default function PublicSections({
     </section>
   );
 }
-```[cite: 7, 8]
-
-If you meant a specific phone/contact number alongside a location in one of your other files (such as `seedData.js` or `dataService.js`), share that file and I can point out every spot.
