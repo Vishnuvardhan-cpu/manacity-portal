@@ -17,8 +17,10 @@ import {
   UserMinus,
   Layers,
   Save,
+  Send,
 } from 'lucide-react';
 import { computeExpiryDate, uploadPhotos } from '../services/dataService';
+import { buildSuperAdminWhatsAppUrl } from '../services/whatsappNotify';
 import { supabase, isSupabaseConfigured } from '../services/supabaseClient';
 
 const FALLBACK_SECTIONS = [
@@ -657,7 +659,7 @@ export default function AdminDashboard({
           <p style={{ fontSize: '0.84rem', color: 'var(--text-secondary)', marginTop: '0.25rem' }}>
             {isSuperAdmin
               ? 'Full New, Update, and Delete control per city across sections, city profiles, and approval requests.'
-              : 'Changes you make are submitted to Super Admin with city and timestamp before going live.'}
+              : 'Changes you make are submitted to Super Admin with city, timestamp, and WhatsApp notification.'}
           </p>
         </div>
 
@@ -666,7 +668,6 @@ export default function AdminDashboard({
         </button>
       </div>
 
-      {/* Stats */}
       <div className="stat-grid">
         <div className="stat-card">
           <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
@@ -700,7 +701,6 @@ export default function AdminDashboard({
         </div>
       </div>
 
-      {/* Tabs */}
       <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap', marginBottom: '1.5rem' }}>
         <button
           className={`btn btn-sm ${adminTab === 'content' ? 'btn-primary' : 'btn-secondary'}`}
@@ -755,7 +755,6 @@ export default function AdminDashboard({
         )}
       </div>
 
-      {/* TAB: MANAGE SECTIONS (SUPER ADMIN ONLY) */}
       {adminTab === 'sections' && isSuperAdmin && (
         <div className="form-card">
           <h3 style={{ marginBottom: '0.4rem' }}>Add, Edit & Delete Sections</h3>
@@ -919,7 +918,6 @@ export default function AdminDashboard({
         </div>
       )}
 
-      {/* TAB 1: ASSIGNED SECTION CONTENT (NEW / UPDATE / DELETE) */}
       {adminTab === 'content' && (
         <div>
           <div
@@ -1020,6 +1018,7 @@ export default function AdminDashboard({
                           <img
                             src={thumb}
                             alt={displayTitle}
+                            loading="lazy"
                             style={{
                               width: '44px',
                               height: '44px',
@@ -1089,7 +1088,6 @@ export default function AdminDashboard({
         </div>
       )}
 
-      {/* TAB 2: ROLE ADMIN CHANGES APPROVAL (SUPER ADMIN ONLY) */}
       {adminTab === 'admin_changes' && isSuperAdmin && (
         <div className="grid-2">
           {pendingAdminChanges.length === 0 ? (
@@ -1099,6 +1097,19 @@ export default function AdminDashboard({
               const chgCityId = chg.city_id || chg.payload?.city_id || 'chowdepalle';
               const chgCityName = resolveCityNameById(chgCityId);
               const receivedTime = formatApprovalTimestamp(chg.created_at);
+              const titleText =
+                chg.payload?.title ||
+                chg.payload?.name ||
+                chg.payload?.vegetable_name ||
+                chg.payload?.movie_name ||
+                chg.section;
+              const waLink = buildSuperAdminWhatsAppUrl({
+                requestType: `Section Admin ${chg.action || 'update'}`,
+                cityId: chgCityId,
+                section: chg.section,
+                submittedBy: chg.submitted_by_name,
+                summary: titleText,
+              });
 
               return (
                 <div key={chg.id} className="card">
@@ -1127,17 +1138,12 @@ export default function AdminDashboard({
                     {receivedTime}
                   </div>
 
-                  <h3>
-                    {chg.payload?.title ||
-                      chg.payload?.name ||
-                      chg.payload?.vegetable_name ||
-                      chg.payload?.movie_name}
-                  </h3>
+                  <h3>{titleText}</h3>
                   <p style={{ fontSize: '0.88rem', color: 'var(--text-secondary)' }}>
                     {chg.payload?.description ||
                       (chg.payload?.today_price ? `New Price: ₹${chg.payload.today_price}` : '')}
                   </p>
-                  <div style={{ display: 'flex', gap: '0.5rem' }}>
+                  <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
                     <button
                       className="btn btn-success btn-sm"
                       onClick={() => onApproveAdminChange(chg)}
@@ -1150,6 +1156,14 @@ export default function AdminDashboard({
                     >
                       <X size={15} /> Reject
                     </button>
+                    <a
+                      href={waLink}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="btn btn-secondary btn-sm"
+                    >
+                      <Send size={14} /> WhatsApp Alert
+                    </a>
                   </div>
                 </div>
               );
@@ -1158,7 +1172,6 @@ export default function AdminDashboard({
         </div>
       )}
 
-      {/* TAB 3: WISHES + PAYMENT SCANNER SCREENSHOT VERIFICATION (SUPER ADMIN ONLY) */}
       {adminTab === 'wish_payments' && isSuperAdmin && (
         <div className="grid-2">
           {wishRequests.length === 0 ? (
@@ -1166,113 +1179,162 @@ export default function AdminDashboard({
               No wish payment requests pending verification.
             </p>
           ) : (
-            wishRequests.map((req) => (
-              <div key={req.id} className="card">
-                <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.4rem' }}>
-                  <span className="badge badge-pink">{req.category}</span>
-                  <span className="badge badge-orange">
-                    City: {resolveCityNameById(req.city_id)}
-                  </span>
-                  <span className="badge badge-amber">Payment Screenshot Pending</span>
-                </div>
-                <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
-                  Received: {formatApprovalTimestamp(req.created_at)}
-                </div>
-                <h3>{req.title}</h3>
-                <p style={{ fontSize: '0.9rem', color: 'var(--text-secondary)' }}>
-                  {req.description}
-                </p>
-                <p style={{ fontSize: '0.82rem' }}>
-                  Sender: <strong>{req.sender_name}</strong> ({req.contact || 'No phone'})
-                </p>
+            wishRequests.map((req) => {
+              const waLink = buildSuperAdminWhatsAppUrl({
+                requestType: 'Wish & Payment Approval',
+                cityId: req.city_id || 'chowdepalle',
+                section: 'wishes',
+                submittedBy: req.sender_name,
+                summary: `${req.title} (${req.category || 'Wish'})`,
+              });
 
-                {req.payment_screenshot && (
-                  <div>
-                    <div
-                      style={{
-                        fontSize: '0.78rem',
-                        fontWeight: 700,
-                        color: '#ea580c',
-                        marginBottom: '0.35rem',
-                      }}
-                    >
-                      Payment Scanner Screenshot (Click to enlarge):
-                    </div>
-                    <img
-                      src={req.payment_screenshot}
-                      alt="Payment verification screenshot"
-                      style={{
-                        width: '100%',
-                        height: '170px',
-                        objectFit: 'cover',
-                        borderRadius: '10px',
-                        cursor: 'pointer',
-                        border: '1px solid var(--border-color)',
-                      }}
-                      onClick={() => onOpenLightbox([req.payment_screenshot], 0)}
-                    />
+              return (
+                <div key={req.id} className="card">
+                  <div
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      flexWrap: 'wrap',
+                      gap: '0.4rem',
+                    }}
+                  >
+                    <span className="badge badge-pink">{req.category}</span>
+                    <span className="badge badge-orange">
+                      City: {resolveCityNameById(req.city_id)}
+                    </span>
+                    <span className="badge badge-amber">Payment Screenshot Pending</span>
                   </div>
-                )}
+                  <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
+                    Received: {formatApprovalTimestamp(req.created_at)}
+                  </div>
+                  <h3>{req.title}</h3>
+                  <p style={{ fontSize: '0.9rem', color: 'var(--text-secondary)' }}>
+                    {req.description}
+                  </p>
+                  <p style={{ fontSize: '0.82rem' }}>
+                    Sender: <strong>{req.sender_name}</strong> ({req.contact || 'No phone'})
+                  </p>
 
-                <div style={{ display: 'flex', gap: '0.5rem' }}>
-                  <button
-                    className="btn btn-success btn-sm"
-                    onClick={() => onApproveWishRequest(req)}
-                  >
-                    <Check size={15} /> Verify Payment & Publish Wish
-                  </button>
-                  <button
-                    className="btn btn-danger btn-sm"
-                    onClick={() => onRejectWishRequest(req.id)}
-                  >
-                    <X size={15} /> Reject
-                  </button>
+                  {req.payment_screenshot && (
+                    <div>
+                      <div
+                        style={{
+                          fontSize: '0.78rem',
+                          fontWeight: 700,
+                          color: '#ea580c',
+                          marginBottom: '0.35rem',
+                        }}
+                      >
+                        Payment Scanner Screenshot (Click to enlarge):
+                      </div>
+                      <img
+                        src={req.payment_screenshot}
+                        alt="Payment verification screenshot"
+                        loading="lazy"
+                        style={{
+                          width: '100%',
+                          height: '170px',
+                          objectFit: 'cover',
+                          borderRadius: '10px',
+                          cursor: 'pointer',
+                          border: '1px solid var(--border-color)',
+                        }}
+                        onClick={() => onOpenLightbox([req.payment_screenshot], 0)}
+                      />
+                    </div>
+                  )}
+
+                  <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+                    <button
+                      className="btn btn-success btn-sm"
+                      onClick={() => onApproveWishRequest(req)}
+                    >
+                      <Check size={15} /> Verify Payment & Publish Wish
+                    </button>
+                    <button
+                      className="btn btn-danger btn-sm"
+                      onClick={() => onRejectWishRequest(req.id)}
+                    >
+                      <X size={15} /> Reject
+                    </button>
+                    <a
+                      href={waLink}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="btn btn-secondary btn-sm"
+                    >
+                      <Send size={14} /> WhatsApp
+                    </a>
+                  </div>
                 </div>
-              </div>
-            ))
+              );
+            })
           )}
         </div>
       )}
 
-      {/* TAB 4: COMMENT MODERATION (SUPER ADMIN ONLY) */}
       {adminTab === 'comments' && isSuperAdmin && (
         <div className="grid-2">
           {pendingComments.length === 0 ? (
             <p style={{ color: 'var(--text-secondary)' }}>No pending comments to approve.</p>
           ) : (
-            pendingComments.map((cmt) => (
-              <div key={cmt.id} className="card">
-                <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.4rem' }}>
-                  <span className="badge badge-cyan">{cmt.section.toUpperCase()}</span>
-                  <span className="badge badge-orange">
-                    City: {resolveCityNameById(cmt.city_id)}
-                  </span>
-                </div>
-                <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
-                  By <strong>{cmt.author_name}</strong> • {formatApprovalTimestamp(cmt.created_at)}
-                </div>
-                <p style={{ fontSize: '0.94rem' }}>"{cmt.message}"</p>
-                <div style={{ display: 'flex', gap: '0.5rem' }}>
-                  <button
-                    className="btn btn-success btn-sm"
-                    onClick={() => onApproveComment(cmt.id)}
+            pendingComments.map((cmt) => {
+              const waLink = buildSuperAdminWhatsAppUrl({
+                requestType: 'Comment Approval',
+                cityId: cmt.city_id || 'chowdepalle',
+                section: cmt.section || 'news',
+                submittedBy: cmt.author_name,
+                summary: `${cmt.author_name}: "${cmt.message}"`,
+              });
+
+              return (
+                <div key={cmt.id} className="card">
+                  <div
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      flexWrap: 'wrap',
+                      gap: '0.4rem',
+                    }}
                   >
-                    <Check size={15} /> Approve for Public
-                  </button>
-                  <button
-                    className="btn btn-danger btn-sm"
-                    onClick={() => onRejectComment(cmt.id)}
-                  >
-                    <X size={15} /> Delete Comment
-                  </button>
+                    <span className="badge badge-cyan">{cmt.section.toUpperCase()}</span>
+                    <span className="badge badge-orange">
+                      City: {resolveCityNameById(cmt.city_id)}
+                    </span>
+                  </div>
+                  <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
+                    By <strong>{cmt.author_name}</strong> • {formatApprovalTimestamp(cmt.created_at)}
+                  </div>
+                  <p style={{ fontSize: '0.94rem' }}>"{cmt.message}"</p>
+                  <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+                    <button
+                      className="btn btn-success btn-sm"
+                      onClick={() => onApproveComment(cmt.id)}
+                    >
+                      <Check size={15} /> Approve for Public
+                    </button>
+                    <button
+                      className="btn btn-danger btn-sm"
+                      onClick={() => onRejectComment(cmt.id)}
+                    >
+                      <X size={15} /> Delete Comment
+                    </button>
+                    <a
+                      href={waLink}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="btn btn-secondary btn-sm"
+                    >
+                      <Send size={14} /> WhatsApp
+                    </a>
+                  </div>
                 </div>
-              </div>
-            ))
+              );
+            })
           )}
         </div>
       )}
 
-      {/* TAB 5: PER-CITY PHOTO / ABOUT & CITIES (SUPER ADMIN ONLY) */}
       {adminTab === 'cities' && isSuperAdmin && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
           <form className="form-card" onSubmit={handleSaveCityDetails}>
@@ -1340,6 +1402,7 @@ export default function AdminDashboard({
                 <img
                   src={heroPhotoUrl}
                   alt={`${resolveCityNameById(editCityId)} preview`}
+                  loading="lazy"
                   style={{
                     width: '100%',
                     maxHeight: '180px',
@@ -1445,7 +1508,6 @@ export default function AdminDashboard({
         </div>
       )}
 
-      {/* TAB 6: ADMINS (SUPER ADMIN ONLY - ONE SUPER ADMIN + SECTION ADMINS) */}
       {adminTab === 'admins' && isSuperAdmin && (
         <div className="form-card">
           <h3 style={{ marginBottom: '0.4rem' }}>Create & Assign Section Admin</h3>
@@ -1562,7 +1624,6 @@ export default function AdminDashboard({
         </div>
       )}
 
-      {/* SECTION-SPECIFIC ADD / EDIT POST MODAL */}
       {editingItem && (
         <div className="modal-backdrop" onClick={() => setEditingItem(null)}>
           <div className="modal-box" onClick={(e) => e.stopPropagation()}>
