@@ -202,7 +202,8 @@ function TrendBadge({ trend }) {
 
 export function WishingCostsCard({ wishingCosts = DEFAULT_WISHING_COSTS, lang = 'en', onOpenWishes }) {
   const t = COPY[lang] || COPY.en;
-  const list = Array.isArray(wishingCosts) && wishingCosts.length > 0 ? wishingCosts : DEFAULT_WISHING_COSTS;
+  const list =
+    Array.isArray(wishingCosts) && wishingCosts.length > 0 ? wishingCosts : DEFAULT_WISHING_COSTS;
 
   return (
     <div className="card" style={{ gap: '0.75rem' }}>
@@ -272,7 +273,7 @@ export function PostCommentBox({
   if (!postId) return null;
 
   const postComments = (comments || []).filter(
-    (c) => String(c.post_id || '') === String(postId) && c.status === 'approved'
+    (c) => String(c.post_id || '') === String(postId) && c.status !== 'rejected'
   );
 
   const handleSubmit = (e) => {
@@ -377,7 +378,11 @@ export default function PublicSections({
   onOpenLightbox,
 }) {
   const t = COPY[lang] || COPY.en;
-  const about = aboutChowdepalle || DEFAULT_ABOUT[lang] || DEFAULT_ABOUT.en;
+  const fallbackAbout = DEFAULT_ABOUT[lang] || DEFAULT_ABOUT.en;
+  const about =
+    aboutChowdepalle?.[lang] ||
+    (aboutChowdepalle?.heading && aboutChowdepalle?.summary ? aboutChowdepalle : null) ||
+    fallbackAbout;
   const bannerUrl = heroPhoto || DEFAULT_HERO_PHOTO;
 
   const activeCityId = (city?.id || 'chowdepalle').toLowerCase();
@@ -443,7 +448,9 @@ export default function PublicSections({
   };
 
   const handleWishPhotosChange = (e) => {
-    const selected = Array.from(e.target.files || []).slice(0, 3);
+    const remainingSlots = Math.max(0, 3 - wishPhotoFiles.length);
+    const selected = Array.from(e.target.files || []).slice(0, remainingSlots);
+    e.target.value = '';
     if (selected.length === 0) return;
 
     setWishPhotoFiles((prev) => [...prev, ...selected].slice(0, 3));
@@ -459,8 +466,6 @@ export default function PublicSections({
       };
       reader.readAsDataURL(file);
     });
-
-    e.target.value = '';
   };
 
   const handleRemoveWishPhoto = (indexToRemove) => {
@@ -1415,3 +1420,4 @@ export default function PublicSections({
     </section>
   );
 }
+```[cite: 11]
