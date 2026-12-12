@@ -215,7 +215,8 @@ export async function resolvePendingAdminChangeInDb(id, status) {
 
 export async function insertWishRequestToDb(wishObj) {
   if (!isSupabaseConfigured || !supabase) return;
-  const { error } = await supabase.from('wish_requests').insert(wishObj);
+  const { photo: _ignoredPhoto, ...cleanWish } = wishObj || {};
+  const { error } = await supabase.from('wish_requests').insert(cleanWish);
   if (error) throw new Error(error.message);
 }
 
