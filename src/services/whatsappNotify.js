@@ -1,6 +1,6 @@
 import { supabase, isSupabaseConfigured } from './supabaseClient';
 
-const SUPER_ADMIN_WHATSAPP = import.meta.env.VITE_SUPER_ADMIN_WHATSAPP || '919876543210';
+const SUPER_ADMIN_WHATSAPP = import.meta.env.VITE_SUPER_ADMIN_WHATSAPP || '7995779849';
 
 /**
  * Logs an approval request in Supabase and triggers automatic WhatsApp notification
