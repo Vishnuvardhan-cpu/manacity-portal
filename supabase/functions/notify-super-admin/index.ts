@@ -1,0 +1,166 @@
+import { serve } from 'https://deno.land/std@0.224.0/http/server.ts';
+
+interface WebhookPayload {
+  type?: string;
+  table?: string;
+  schema?: string;
+  record?: Record<string, unknown> | null;
+  old_record?: Record<string, unknown> | null;
+}
+
+function getString(val: unknown, fallback = ''): string {
+  return typeof val === 'string' && val.trim() ? val.trim() : fallback;
+}
+
+function formatAlertMessage(payload: WebhookPayload): string | null {
+  const eventType = (payload.type || '').toUpperCase();
+  const table = payload.table || '';
+  const record = payload.record || {};
+
+  if (eventType !== 'INSERT') {
+    return null;
+  }
+
+  if (table === 'comments') {
+    const status = getString(record.status, 'pending').toLowerCase();
+    // Only alert on pending comments awaiting Super Admin approval
+    if (status && status !== 'pending') {
+      return null;
+    }
+
+    const author = getString(record.author_name, 'Visitor');
+    const message = getString(record.message, '');
+    const section = getString(record.section, 'news');
+    const city = getString(record.city_id, 'chowdepalle');
+    const createdAt = getString(record.created_at, new Date().toISOString());
+
+    return [
+      '🔔 *ManaCity: New Comment Pending Approval*',
+      `• *City:* ${city}`,
+      `• *Section:* ${section}`,
+      `• *Author:* ${author}`,
+      `• *Comment:* "${message}"`,
+      `• *Time:* ${createdAt}`,
+    ].join('\n');
+  }
+
+  if (table === 'pending_admin_changes') {
+    const nestedPayload =
+      record.payload && typeof record.payload === 'object'
+        ? (record.payload as Record<string, unknown>)
+        : {};
+
+    const submitter = getString(record.submitted_by_name, 'Section Admin');
+    const action = getString(record.action, 'update').toUpperCase();
+    const section = getString(record.section, 'leaders');
+    const city = getString(
+      record.city_id || nestedPayload.city_id,
+      'chowdepalle'
+    );
+    const title = getString(
+      nestedPayload.title ||
+        nestedPayload.name ||
+        nestedPayload.vegetable_name ||
+        nestedPayload.movie_name,
+      section
+    );
+    const createdAt = getString(record.created_at, new Date().toISOString());
+
+    return [
+      '🛡️ *ManaCity: Section Admin Submission*',
+      `• *City:* ${city}`,
+      `• *Section:* ${section}`,
+      `• *Action:* ${action}`,
+      `• *Submitted By:* ${submitter}`,
+      `• *Item:* ${title}`,
+      `• *Time:* ${createdAt}`,
+    ].join('\n');
+  }
+
+  return null;
+}
+
+async function sendWhatsAppMessage(text: string): Promise<void> {
+  const token = Deno.env.get('WHATSAPP_ACCESS_TOKEN');
+  const phoneNumberId = Deno.env.get('WHATSAPP_PHONE_NUMBER_ID');
+  const recipientPhone = Deno.env.get('SUPER_ADMIN_WHATSAPP_TO'); // E.g., 919876543210 (no '+' sign)
+  const graphVersion = Deno.env.get('WHATSAPP_GRAPH_VERSION') || 'v27.0';
+
+  if (!token || !phoneNumberId || !recipientPhone) {
+    throw new Error(
+      'Missing required WhatsApp secrets: WHATSAPP_ACCESS_TOKEN, WHATSAPP_PHONE_NUMBER_ID, or SUPER_ADMIN_WHATSAPP_TO'
+    );
+  }
+
+  const url = `https://graph.facebook.com/${graphVersion}/${phoneNumberId}/messages`;
+
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      messaging_product: 'whatsapp',
+      to: recipientPhone,
+      type: 'text',
+      text: {
+        preview_url: false,
+        body: text,
+      },
+    }),
+  });
+
+  if (!response.ok) {
+    const errorBody = await response.text();
+    throw new Error(`WhatsApp Cloud API error (${response.status}): ${errorBody}`);
+  }
+}
+
+serve(async (req: Request) => {
+  if (req.method !== 'POST') {
+    return new Response(JSON.stringify({ error: 'Method not allowed' }), {
+      status: 405,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  }
+
+  // Optional shared webhook secret check if configured in Supabase secrets
+  const expectedSecret = Deno.env.get('WEBHOOK_SHARED_SECRET');
+  if (expectedSecret) {
+    const providedSecret =
+      req.headers.get('x-webhook-secret') || req.headers.get('x-signature') || '';
+    if (providedSecret !== expectedSecret) {
+      return new Response(JSON.stringify({ error: 'Unauthorized webhook call' }), {
+        status: 401,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+  }
+
+  try {
+    const payload = (await req.json()) as WebhookPayload;
+    const alertText = formatAlertMessage(payload);
+
+    if (!alertText) {
+      return new Response(
+        JSON.stringify({ ok: true, skipped: true, reason: 'Event or status does not require alert' }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    }
+
+    await sendWhatsAppMessage(alertText);
+
+    return new Response(JSON.stringify({ ok: true, sent: true }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Unknown error';
+    console.error('notify-super-admin error:', message);
+    return new Response(JSON.stringify({ ok: false, error: message }), {
+      status: 500,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  }
+});
