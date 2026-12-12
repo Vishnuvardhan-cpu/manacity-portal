@@ -23,7 +23,7 @@ import {
 import { uploadPhotos } from '../services/dataService';
 
 const DEFAULT_HERO_PHOTO =
-  'https://images.unsplash.com/photo-1506744038136-46273834b3fb?auto=format&fit=crop&w=1400&q=80';
+  'https://images.unsplash.com/photo-1506744038136-46273834b3fb?auto=format&fit=crop&w=1200&q=75';
 
 const DEFAULT_ABOUT = {
   en: {
@@ -37,6 +37,33 @@ const DEFAULT_ABOUT = {
       'చౌడేపల్లె పుంగనూరు నియోజకవర్గంలోని ఒక మండల కేంద్రం మరియు గ్రామ పంచాయతీ. కొండల మధ్య ప్రశాంతమైన వాతావరణంలో ఉన్న ఈ ప్రాంతం పుంగనూరు, మదనపల్లె, పీలేరు, చిత్తూరు పట్టణాలకు రహదారి మార్గంలో అనుసంధానించబడి ఉంది. వ్యవసాయం, ప్రజాజీవనం మరియు ప్రసిద్ధ అభీష్టద మృత్యుంజయేశ్వర స్వామి ఆలయానికి ఇది ప్రసిద్ధి.',
   },
 };
+
+const DEFAULT_WISHING_COSTS = [
+  {
+    id: 'basic_wish',
+    titleEn: 'Text Wish Card',
+    titleTe: 'సాధారణ శుభాకాంక్ష కార్డ్',
+    price: '₹49',
+    descEn: 'Birthday, wedding, or festival greeting message',
+    descTe: 'పుట్టినరోజు, పెళ్లి లేదా పండుగ శుభాకాంక్ష సందేశం',
+  },
+  {
+    id: 'photo_wish',
+    titleEn: 'Photo Wish Card',
+    titleTe: 'ఫోటో శుభాకాంక్ష కార్డ్',
+    price: '₹99',
+    descEn: 'Greeting with photos in the Wishes section',
+    descTe: 'శుభాకాంక్షల విభాగంలో ఫోటోలతో కూడిన కార్డ్',
+  },
+  {
+    id: 'spotlight_wish',
+    titleEn: 'Featured Spotlight Wish',
+    titleTe: 'ప్రత్యేక హైలైట్ శుభాకాంక్ష',
+    price: '₹199',
+    descEn: 'Priority highlight for special occasions',
+    descTe: 'ప్రత్యేక సందర్భాలకు ప్రాధాన్యత ప్రదర్శన',
+  },
+];
 
 const COPY = {
   en: {
@@ -52,6 +79,8 @@ const COPY = {
     viewAllLeaders: 'All Political Leaders',
     recentWishes: 'Community Wishes',
     latestNews: 'Local News',
+    wishingCostsHeading: 'Wishing Charges',
+    sendWishNow: 'Send a Wish',
     sendWishModalTitle: 'Send Community Wish (Photos & Scanner)',
     sendWishModalSub:
       'Add wish photos for the public card and upload your payment screenshot separately for quick verification.',
@@ -74,8 +103,8 @@ const COPY = {
     whatsappShare: 'Share on WhatsApp',
     close: 'Close',
     commentsHeading: 'Community Comments',
-    commentPlaceholder: 'Write a comment',
-    postComment: 'Submit Comment',
+    commentPlaceholder: 'Write a comment...',
+    postComment: 'Post Comment',
     noWishes: 'No wishes published for this town yet. Click "Send Wish" to share one!',
   },
   te: {
@@ -91,6 +120,8 @@ const COPY = {
     viewAllLeaders: 'నాయకులందరూ',
     recentWishes: 'శుభాకాంక్షలు',
     latestNews: 'స్థానిక వార్తలు',
+    wishingCostsHeading: 'శుభాకాంక్షల ధరలు',
+    sendWishNow: 'శుభాకాంక్ష పంపండి',
     sendWishModalTitle: 'శుభాకాంక్షలు పంపండి (ఫోటోలు & స్కానర్)',
     sendWishModalSub:
       'పబ్లిక్ కార్డ్ కోసం శుభాకాంక్షల ఫోటోలు మరియు పేమెంట్ నిర్ధారణ కోసం స్కానర్ స్క్రీన్‌షాట్ వేర్వేరుగా అప్‌లోడ్ చేయండి.',
@@ -114,7 +145,7 @@ const COPY = {
     close: 'మూసివేయండి',
     commentsHeading: 'కమ్యూనిటీ కామెంట్స్',
     commentPlaceholder: 'కామెంట్ రాయండి...',
-    postComment: 'కామెంట్ పంపండి',
+    postComment: 'కామెంట్ చేయండి',
     noWishes: 'ఈ ఊరికి ఇంకా శుభాకాంక్షలు ప్రచురించబడలేదు. పంపడానికి "శుభాకాంక్షలు పంపండి" క్లిక్ చేయండి.',
   },
 };
@@ -169,6 +200,164 @@ function TrendBadge({ trend }) {
   );
 }
 
+export function WishingCostsCard({ wishingCosts = DEFAULT_WISHING_COSTS, lang = 'en', onOpenWishes }) {
+  const t = COPY[lang] || COPY.en;
+  const list = Array.isArray(wishingCosts) && wishingCosts.length > 0 ? wishingCosts : DEFAULT_WISHING_COSTS;
+
+  return (
+    <div className="card" style={{ gap: '0.75rem' }}>
+      <div
+        style={{
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          gap: '0.75rem',
+          flexWrap: 'wrap',
+        }}
+      >
+        <h3>{t.wishingCostsHeading}</h3>
+        {onOpenWishes && (
+          <button type="button" className="btn btn-primary btn-sm" onClick={onOpenWishes}>
+            <Heart size={14} /> {t.sendWishNow}
+          </button>
+        )}
+      </div>
+
+      <div className="grid-3">
+        {list.map((item) => (
+          <div
+            key={item.id}
+            style={{
+              padding: '0.85rem',
+              borderRadius: '10px',
+              border: '1px solid var(--border-color)',
+              backgroundColor: '#fffaf5',
+            }}
+          >
+            <div style={{ fontWeight: 700, fontSize: '0.92rem' }}>
+              {lang === 'te' ? item.titleTe : item.titleEn}
+            </div>
+            <div
+              style={{
+                fontWeight: 800,
+                fontSize: '1.15rem',
+                color: '#ea580c',
+                margin: '0.25rem 0',
+              }}
+            >
+              {item.price}
+            </div>
+            <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+              {lang === 'te' ? item.descTe : item.descEn}
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export function PostCommentBox({
+  postId,
+  section,
+  cityId = 'chowdepalle',
+  comments = [],
+  onAddComment,
+  lang = 'en',
+}) {
+  const t = COPY[lang] || COPY.en;
+  const [authorName, setAuthorName] = useState('');
+  const [commentText, setCommentText] = useState('');
+
+  if (!postId) return null;
+
+  const postComments = (comments || []).filter(
+    (c) => String(c.post_id || '') === String(postId) && c.status === 'approved'
+  );
+
+  const handleSubmit = (e) => {
+    e.preventDefault();
+    const cleanName = authorName.trim();
+    const cleanText = commentText.trim();
+    if (!cleanName || !cleanText) return;
+
+    onAddComment?.({
+      post_id: String(postId),
+      section,
+      city_id: (cityId || 'chowdepalle').toLowerCase(),
+      author_name: cleanName,
+      message: cleanText,
+    });
+
+    setAuthorName('');
+    setCommentText('');
+  };
+
+  return (
+    <div
+      style={{
+        marginTop: '0.65rem',
+        paddingTop: '0.65rem',
+        borderTop: '1px solid var(--border-color)',
+      }}
+    >
+      <form
+        onSubmit={handleSubmit}
+        style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem' }}
+      >
+        <input
+          type="text"
+          className="form-input"
+          placeholder={t.senderLabel}
+          value={authorName}
+          onChange={(e) => setAuthorName(e.target.value)}
+          required
+        />
+        <textarea
+          className="form-textarea"
+          rows={2}
+          placeholder={t.commentPlaceholder}
+          value={commentText}
+          onChange={(e) => setCommentText(e.target.value)}
+          required
+        />
+        <button
+          type="submit"
+          className="btn btn-secondary btn-sm"
+          style={{ alignSelf: 'flex-start' }}
+        >
+          <Send size={13} /> {t.postComment}
+        </button>
+      </form>
+
+      {postComments.length > 0 && (
+        <div
+          style={{
+            marginTop: '0.6rem',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '0.35rem',
+          }}
+        >
+          {postComments.map((c) => (
+            <div
+              key={c.id}
+              style={{
+                backgroundColor: '#f8fafc',
+                padding: '0.45rem 0.65rem',
+                borderRadius: '8px',
+                fontSize: '0.84rem',
+              }}
+            >
+              <strong>{c.author_name}:</strong> <span>{c.message}</span>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function PublicSections({
   activeTab,
   onNavigate,
@@ -176,6 +365,7 @@ export default function PublicSections({
   sections = [],
   posts = {},
   comments = [],
+  wishingCosts = DEFAULT_WISHING_COSTS,
   lang = 'en',
   heroPhoto,
   aboutChowdepalle,
@@ -190,6 +380,7 @@ export default function PublicSections({
   const about = aboutChowdepalle || DEFAULT_ABOUT[lang] || DEFAULT_ABOUT.en;
   const bannerUrl = heroPhoto || DEFAULT_HERO_PHOTO;
 
+  const activeCityId = (city?.id || 'chowdepalle').toLowerCase();
   const cityName = getCityDisplayName ? getCityDisplayName(city) : city?.name || 'Chowdepalle';
   const stateName = getStateDisplayName
     ? getStateDisplayName(city?.state)
@@ -224,7 +415,11 @@ export default function PublicSections({
   const notices = posts.notices || [];
 
   const approvedComments = (comments || []).filter(
-    (c) => c.status === 'approved' && (!c.section || c.section === activeTab)
+    (c) =>
+      c.status === 'approved' &&
+      !c.post_id &&
+      (!c.section || c.section === activeTab) &&
+      (!c.city_id || String(c.city_id).toLowerCase() === activeCityId)
   );
 
   const resetWishUploads = () => {
@@ -297,7 +492,7 @@ export default function PublicSections({
       await onSubmitWishRequest?.({
         ...wishForm,
         photos: uploadedWishPhotos,
-        city_id: (city?.id || 'chowdepalle').toLowerCase(),
+        city_id: activeCityId,
         status: 'pending_payment_verification',
       });
 
@@ -316,7 +511,7 @@ export default function PublicSections({
     if (!commentForm.author_name.trim() || !commentForm.message.trim()) return;
     onAddComment?.({
       section: activeTab,
-      city_id: (city?.id || 'chowdepalle').toLowerCase(),
+      city_id: activeCityId,
       author_name: commentForm.author_name.trim(),
       message: commentForm.message.trim(),
     });
@@ -334,7 +529,7 @@ export default function PublicSections({
     window.open(`https://wa.me/?text=${text}`, '_blank', 'noopener,noreferrer');
   };
 
-  const renderLeaderCards = (items) => (
+  const renderLeaderCards = (items, withComments = false) => (
     <div className="grid-2">
       {items.map((leader, idx) => {
         const photos = getItemPhotos(leader);
@@ -344,6 +539,7 @@ export default function PublicSections({
               <img
                 src={photos[0]}
                 alt={leader.name || leader.title}
+                loading="lazy"
                 style={{
                   width: '100%',
                   height: '190px',
@@ -374,6 +570,16 @@ export default function PublicSections({
             <p style={{ fontSize: '0.9rem', color: 'var(--text-secondary)' }}>
               {leader.description || leader.bio || ''}
             </p>
+            {withComments && (
+              <PostCommentBox
+                postId={leader.id}
+                section="leaders"
+                cityId={activeCityId}
+                comments={comments}
+                onAddComment={onAddComment}
+                lang={lang}
+              />
+            )}
           </div>
         );
       })}
@@ -389,6 +595,7 @@ export default function PublicSections({
             <img
               src={itemPhotos[0]}
               alt={item.title || 'Wish photo'}
+              loading="lazy"
               style={{
                 width: '100%',
                 height: '220px',
@@ -413,6 +620,7 @@ export default function PublicSections({
                   key={`${item.id}-p-${pIdx}`}
                   src={src}
                   alt={`${item.title || 'Wish'} ${pIdx + 1}`}
+                  loading="lazy"
                   style={{
                     width: '100%',
                     height: '150px',
@@ -449,27 +657,38 @@ export default function PublicSections({
           </p>
         </div>
 
-        <div
-          style={{
-            marginTop: '0.5rem',
-            paddingTop: '0.65rem',
-            borderTop: '1px solid var(--border-color)',
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            gap: '0.5rem',
-          }}
-        >
-          <span style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
-            {cityName}
-          </span>
-          <button
-            type="button"
-            className="btn btn-secondary btn-sm"
-            onClick={() => openWhatsAppWish(item)}
+        <div>
+          <div
+            style={{
+              marginTop: '0.5rem',
+              paddingTop: '0.65rem',
+              borderTop: '1px solid var(--border-color)',
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              gap: '0.5rem',
+            }}
           >
-            <Share2 size={13} /> WhatsApp
-          </button>
+            <span style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
+              {cityName}
+            </span>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => openWhatsAppWish(item)}
+            >
+              <Share2 size={13} /> WhatsApp
+            </button>
+          </div>
+
+          <PostCommentBox
+            postId={item.id}
+            section="wishes"
+            cityId={activeCityId}
+            comments={comments}
+            onAddComment={onAddComment}
+            lang={lang}
+          />
         </div>
       </div>
     );
@@ -554,6 +773,12 @@ export default function PublicSections({
             </div>
           </div>
 
+          <WishingCostsCard
+            wishingCosts={wishingCosts}
+            lang={lang}
+            onOpenWishes={openWishModal}
+          />
+
           <div className="card" style={{ gap: '0.65rem' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
               <MapPin size={19} color="#ea580c" />
@@ -583,7 +808,7 @@ export default function PublicSections({
                 <Users size={15} /> {t.viewAllLeaders}
               </button>
             </div>
-            {renderLeaderCards(leaders)}
+            {renderLeaderCards(leaders, false)}
           </div>
 
           <div className="grid-2">
@@ -637,6 +862,7 @@ export default function PublicSections({
                         <img
                           src={pList[0]}
                           alt={item.title}
+                          loading="lazy"
                           style={{
                             width: '54px',
                             height: '54px',
@@ -669,7 +895,7 @@ export default function PublicSections({
             <h2>{sectionTitle('leaders', 'Political Leaders')}</h2>
             <p style={{ fontSize: '0.9rem', color: 'var(--text-secondary)' }}>{t.leadersSub}</p>
           </div>
-          {renderLeaderCards(leaders)}
+          {renderLeaderCards(leaders, true)}
         </div>
       )}
 
@@ -713,6 +939,7 @@ export default function PublicSections({
                     <img
                       src={pList[0]}
                       alt={item.title}
+                      loading="lazy"
                       style={{
                         width: '100%',
                         height: '180px',
@@ -725,6 +952,14 @@ export default function PublicSections({
                   )}
                   <h3>{item.title}</h3>
                   <p style={{ fontSize: '0.9rem', color: 'var(--text-secondary)' }}>{item.description}</p>
+                  <PostCommentBox
+                    postId={item.id}
+                    section="news"
+                    cityId={activeCityId}
+                    comments={comments}
+                    onAddComment={onAddComment}
+                    lang={lang}
+                  />
                 </div>
               );
             })}
@@ -773,6 +1008,14 @@ export default function PublicSections({
                 {movie.timings && (
                   <p style={{ fontSize: '0.84rem', fontWeight: 700 }}>{movie.timings}</p>
                 )}
+                <PostCommentBox
+                  postId={movie.id}
+                  section="cinema"
+                  cityId={activeCityId}
+                  comments={comments}
+                  onAddComment={onAddComment}
+                  lang={lang}
+                />
               </div>
             ))}
           </div>
@@ -792,6 +1035,14 @@ export default function PublicSections({
                     <Phone size={14} /> {biz.phone}
                   </div>
                 )}
+                <PostCommentBox
+                  postId={biz.id}
+                  section="businesses"
+                  cityId={activeCityId}
+                  comments={comments}
+                  onAddComment={onAddComment}
+                  lang={lang}
+                />
               </div>
             ))}
           </div>
@@ -806,6 +1057,14 @@ export default function PublicSections({
               <div key={promo.id} className="card">
                 <h3>{promo.title}</h3>
                 <p style={{ fontSize: '0.88rem', color: 'var(--text-secondary)' }}>{promo.description}</p>
+                <PostCommentBox
+                  postId={promo.id}
+                  section="promotions"
+                  cityId={activeCityId}
+                  comments={comments}
+                  onAddComment={onAddComment}
+                  lang={lang}
+                />
               </div>
             ))}
           </div>
@@ -823,6 +1082,14 @@ export default function PublicSections({
                   <h3>{notice.title}</h3>
                 </div>
                 <p style={{ fontSize: '0.88rem', color: 'var(--text-secondary)' }}>{notice.description}</p>
+                <PostCommentBox
+                  postId={notice.id}
+                  section="notices"
+                  cityId={activeCityId}
+                  comments={comments}
+                  onAddComment={onAddComment}
+                  lang={lang}
+                />
               </div>
             ))}
           </div>
@@ -850,6 +1117,14 @@ export default function PublicSections({
               <div key={item.id} className="card">
                 <h3>{item.title || item.name}</h3>
                 <p style={{ fontSize: '0.88rem', color: 'var(--text-secondary)' }}>{item.description}</p>
+                <PostCommentBox
+                  postId={item.id}
+                  section={activeTab}
+                  cityId={activeCityId}
+                  comments={comments}
+                  onAddComment={onAddComment}
+                  lang={lang}
+                />
               </div>
             ))}
           </div>
@@ -862,9 +1137,7 @@ export default function PublicSections({
 
           {commentSubmitted && (
             <div className="alert alert-success" style={{ marginBottom: '0.75rem' }}>
-              {lang === 'te'
-                ? 'మీ కామెంట్ అడ్మిన్ ఆమోదం కోసం పంపబడింది.'
-                : 'Comment sent for admin approval.'}
+              {lang === 'te' ? 'మీ కామెంట్ పంపబడింది.' : 'Comment submitted.'}
             </div>
           )}
 
@@ -994,7 +1267,6 @@ export default function PublicSections({
                   </div>
                 </div>
 
-                {/* Option 1: Wish Photos (Public Card) */}
                 <div
                   className="form-group"
                   style={{
@@ -1073,7 +1345,6 @@ export default function PublicSections({
                   )}
                 </div>
 
-                {/* Option 2: Payment Scanner Screenshot (Private Admin Verification) */}
                 <div
                   className="form-group"
                   style={{
@@ -1144,3 +1415,6 @@ export default function PublicSections({
     </section>
   );
 }
+```[cite: 7, 8]
+
+If you meant a specific phone/contact number alongside a location in one of your other files (such as `seedData.js` or `dataService.js`), share that file and I can point out every spot.
