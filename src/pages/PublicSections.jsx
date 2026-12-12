@@ -1420,4 +1420,3 @@ export default function PublicSections({
     </section>
   );
 }
-```[cite: 11]
