@@ -1,74 +1,73 @@
 import { supabase, isSupabaseConfigured } from './supabaseClient';
 
-const SUPER_ADMIN_WHATSAPP = import.meta.env.VITE_SUPER_ADMIN_WHATSAPP || '7995779849';
+const DEFAULT_SUPER_ADMIN_WHATSAPP =
+  import.meta.env.VITE_SUPER_ADMIN_WHATSAPP || '919876543210';
 
-/**
- * Logs an approval request in Supabase and triggers automatic WhatsApp notification
- * via Supabase Edge Function ('send-whatsapp-alert') if deployed.
- */
-export async function notifySuperAdminApproval({
-  requestType,
-  citySlug = 'chowdepalle',
-  sectionName = '',
-  referenceId = '',
+export function buildSuperAdminWhatsAppUrl({
+  phone = DEFAULT_SUPER_ADMIN_WHATSAPP,
+  requestType = 'approval_request',
+  cityId = 'chowdepalle',
+  section = '',
   submittedBy = '',
-  summary,
-  payload = {},
+  summary = '',
 }) {
-  if (!isSupabaseConfigured || !supabase) return { ok: false };
-
-  const { data: reqRow, error: insertError } = await supabase
-    .from('approval_requests')
-    .insert([
-      {
-        request_type: requestType,
-        city_slug: citySlug,
-        section_name: sectionName,
-        reference_id: String(referenceId || ''),
-        submitted_by: submittedBy,
-        summary,
-        payload,
-        status: 'pending',
-      },
-    ])
-    .select()
-    .single();
-
-  if (insertError) {
-    console.error('Approval request insert error:', insertError);
-    return { ok: false, error: insertError };
-  }
-
-  // Trigger Supabase Edge Function for automatic WhatsApp message delivery
-  try {
-    await supabase.functions.invoke('send-whatsapp-alert', {
-      body: {
-        to: SUPER_ADMIN_WHATSAPP,
-        requestId: reqRow.id,
-        requestType,
-        citySlug,
-        sectionName,
-        submittedBy,
-        summary,
-      },
-    });
-  } catch (err) {
-    // Edge function optional; queue row is saved in approval_requests
-    console.warn('WhatsApp edge function not invoked:', err?.message);
-  }
-
-  const messageText = [
-    `ManaCity Approval Needed (${citySlug.toUpperCase()})`,
+  const cleanPhone = String(phone || DEFAULT_SUPER_ADMIN_WHATSAPP).replace(/[^\d]/g, '');
+  const lines = [
+    `ManaCity Approval Alert (${String(cityId || 'chowdepalle').toUpperCase()})`,
     `Type: ${requestType}`,
-    sectionName ? `Section: ${sectionName}` : null,
-    submittedBy ? `From: ${submittedBy}` : null,
-    `Details: ${summary}`,
-    `Review: https://manacity.vardhan.shop/?city=${encodeURIComponent(citySlug)}&admin=1`,
+    section ? `Section: ${section}` : null,
+    submittedBy ? `By: ${submittedBy}` : null,
+    summary ? `Details: ${summary}` : null,
+    `Portal: https://manacity.vardhan.shop/?city=${encodeURIComponent(cityId || 'chowdepalle')}`,
   ]
     .filter(Boolean)
     .join('\n');
 
-  const whatsappUrl = `https://wa.me/${SUPER_ADMIN_WHATSAPP}?text=${encodeURIComponent(messageText)}`;
+  return `https://wa.me/${cleanPhone}?text=${encodeURIComponent(lines)}`;
+}
 
-  return { ok: true, request: reqRow, whatsappUrl };
+export async function notifySuperAdminWhatsApp({
+  requestType = 'approval_request',
+  cityId = 'chowdepalle',
+  section = '',
+  submittedBy = '',
+  summary = '',
+  referenceId = '',
+  payload = {},
+}) {
+  const cleanCity = (cityId || 'chowdepalle').trim().toLowerCase();
+  const whatsappUrl = buildSuperAdminWhatsAppUrl({
+    requestType,
+    cityId: cleanCity,
+    section,
+    submittedBy,
+    summary,
+  });
+
+  if (!isSupabaseConfigured || !supabase) {
+    return { sent: false, whatsappUrl };
+  }
+
+  try {
+    const { data, error } = await supabase.functions.invoke('send-whatsapp-alert', {
+      body: {
+        to: String(DEFAULT_SUPER_ADMIN_WHATSAPP).replace(/[^\d]/g, ''),
+        requestType,
+        cityId: cleanCity,
+        section,
+        submittedBy,
+        summary,
+        referenceId: String(referenceId || ''),
+        payload,
+      },
+    });
+
+    if (error) {
+      return { sent: false, whatsappUrl, error: error.message };
+    }
+
+    return { sent: Boolean(data?.ok), whatsappUrl, data };
+  } catch (err) {
+    return { sent: false, whatsappUrl, error: err?.message || String(err) };
+  }
 }
