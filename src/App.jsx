@@ -111,7 +111,10 @@ function normalizePhotosList(rawPhotos, fallbackPhoto = '') {
 
 function normalizePostItem(item) {
   if (!item || typeof item !== 'object') return item;
-  const normalizedPhotos = normalizePhotosList(item.photos, item.photo || item.image || item.poster || '');
+  const normalizedPhotos = normalizePhotosList(
+    item.photos,
+    item.photo || item.image || item.poster || ''
+  );
   return {
     ...item,
     city_id: (item.city_id || 'chowdepalle').trim().toLowerCase(),
@@ -792,12 +795,12 @@ export default function App() {
 
   const handleSubmitWishRequest = async (req) => {
     const normalizedPhotos = normalizePhotosList(req.photos, req.photo);
+    const { photo: _ignoredPhoto, ...restReq } = req || {};
     const wishObj = {
-      ...req,
+      ...restReq,
       city_id: (req.city_id || currentCity?.id || selectedCityId || 'chowdepalle').toLowerCase(),
       id: `wishreq-${Date.now()}`,
       photos: normalizedPhotos,
-      photo: normalizedPhotos[0] || '',
       status: 'pending',
       created_at: new Date().toISOString(),
     };
